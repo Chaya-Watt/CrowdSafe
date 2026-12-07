@@ -15,7 +15,7 @@ const sendError = (
   res.status(status).json({ error: { code, message, details } })
 }
 
-export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, _next) => {
   // 1) error ที่เราตั้งใจ throw เอง
   if (err instanceof AppError) {
     return sendError(res, err.status, err.code, err.message, err.details)
@@ -53,7 +53,7 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next
     return sendError(res, err.status, code, err.message)
   }
 
-  // 5) ที่เหลือ = บั๊กที่ไม่ได้คาดไว้ → log ไว้ดู แต่ไม่ส่งรายละเอียดให้ client (กันข้อมูลภายในรั่ว)
-  console.error(err)
+  // 5) ที่เหลือ = บั๊กที่ไม่ได้คาดไว้ → log ไว้ดู (พร้อม request id) แต่ไม่ส่งรายละเอียดให้ client
+  req.log.error({ err }, 'Unhandled error')
   return sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong')
 }
