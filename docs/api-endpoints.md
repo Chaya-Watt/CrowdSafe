@@ -1,0 +1,135 @@
+# CrowdSafe — API Endpoints
+
+Base URL: `/api` · Auth: JWT ใน httpOnly cookie · Validation: Zod ทุก endpoint
+
+## ข้อตกลงร่วม (Conventions)
+
+| เรื่อง | ข้อตกลง |
+|---|---|
+| ID | UUID v7 — path param ที่ไม่ใช่ UUID ตอบ 400 |
+| วันเวลา | ISO 8601 (UTC) เช่น `2026-12-10T02:00:00.000Z` |
+| เงิน | ส่งเป็น string เช่น `"1500.00"` (มาจาก Prisma Decimal) |
+| รายการแบบแบ่งหน้า | `?page=1&pageSize=20` → `{ "data": [...], "meta": { "page", "pageSize", "total" } }` |
+| Error | `{ "error": { "code": "INSUFFICIENT_STOCK", "message": "...", "details": {...} } }` |
+
+| Status code | ใช้เมื่อ |
+|---|---|
+| 200 / 201 / 204 | สำเร็จ / สร้างแล้ว / สำเร็จแต่ไม่มี body |
+| 400 | input ไม่ผ่าน Zod |
+| 401 | ยังไม่ login หรือ token หมดอายุ |
+| 403 | login แล้วแต่ไม่มีสิทธิ์ |
+| 404 | ไม่เจอ **หรือไม่ใช่ของคุณ** (Customer ขอ Event ของคนอื่น → 404 ไม่บอกว่ามีอยู่จริง) |
+| 409 | ขัดกับสถานะปัจจุบัน: ของไม่พอ, เปลี่ยนสถานะไม่ได้, มีคนเปลี่ยนไปก่อนแล้ว, ลบสินค้าที่ยังถูกใช้ |
+
+Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
+
+---
+
+## Auth
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| POST | `/auth/register` | ทุกคน | สมัครเป็น Customer เท่านั้น (role ไม่รับจาก body) |
+| POST | `/auth/login` | ทุกคน | ตรวจรหัสผ่าน → `Set-Cookie` (httpOnly, secure, sameSite) |
+| POST | `/auth/logout` | login แล้ว | ล้าง cookie |
+| GET | `/auth/me` | login แล้ว | ข้อมูลผู้ใช้ปัจจุบัน `{ id, name, email, role }` |
+
+## Users
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| GET | `/users/staff` | S, A | รายชื่อ Staff + Admin (`id`, `name`) สำหรับ dropdown filter และเปลี่ยนคนรับผิดชอบ |
+
+> หน้าจัดการผู้ใช้ของ Admin ยังไม่ทำ — ใช้ seed (Customer 2, Staff 2, Admin 1)
+
+## Products
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| GET | `/products` | C, S, A | C เห็นเฉพาะ `isActive = true`; A ใส่ `?includeInactive=true` ได้; ค้นหา `?q=` |
+| GET | `/products/availability?from=&to=` | C, S, A | จำนวนว่างของแต่ละสินค้าในช่วงเวลา — **เพื่อ UX ในฟอร์มเท่านั้น ไม่ได้รับประกันการจอง** |
+| GET | `/products/:id` | A | รายละเอียด + งานที่จองสินค้านี้อยู่ (สถานะจองจริง) |
+| POST | `/products` | A | `{ name, totalStock, unitPrice, imageUrl? }` |
+| PATCH | `/products/:id` | A | แก้ข้อมูล; ถ้าลด `totalStock` → transaction + `FOR UPDATE` ห้ามต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคต (409) |
+| DELETE | `/products/:id` | A | soft delete (`isActive = false`); 409 ถ้ามี Event สถานะ SUBMITTED–OVERDUE ใช้อยู่ |
+
+## Events — ข้อมูล
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| GET | `/events` | C, S, A | **C: backend บังคับ `customerId = ตัวเอง` เสมอ** (ไม่เชื่อ filter จาก FE) · S/A filter: `status` (หลายค่าได้), `assignee=me\|unassigned\|<staffId>`, `from`, `to`, `q` (ชื่องาน/ลูกค้า), `sort`, `page`, `pageSize` |
+| GET | `/events/:id` | C (เจ้าของ), S, A | รายละเอียด + items (พร้อม `lineTotal`) + `totalCost` + statusHistories + **`allowedActions`** — ยอดเงินคำนวณที่ backend |
+| POST | `/events` | C | สร้างเป็น DRAFT · body: `{ name, location, startAt, endAt, prepDays, attendees, budget, items: [{ productId, quantity }] }` · backend คำนวณ `prepareStartAt = startAt − prepDays`, `returnDueAt = endAt + 5 วัน`, snapshot ราคาปัจจุบัน |
+| PATCH | `/events/:id` | C (เจ้าของ) | แก้ไขได้เมื่อ DRAFT, SUBMITTED, REJECTED · ส่ง `items` มาทั้งชุดเพื่อแทนที่ของเดิม · ถ้าเป็น SUBMITTED snapshot ราคาใหม่ · ถ้าเลื่อน `startAt` ต้องเลื่อน `prepareStartAt` ตาม (`updateEventSchedule`) |
+| DELETE | `/events/:id` | C (เจ้าของ) | **ลบจริงได้เฉพาะ DRAFT** · สถานะอื่น → 409 (ให้ใช้ cancel) |
+
+### `allowedActions`
+backend คำนวณจาก **สถานะปัจจุบัน + role + เป็นเจ้าของ/เป็นคนรับผิดชอบหรือไม่** ด้วย state machine ตัวเดียวกับที่ใช้ตอนเปลี่ยนสถานะจริง FE แสดงปุ่มตามรายการนี้ ไม่เขียนกฎซ้ำ
+```json
+{ "id": "0193a5c2-...", "status": "UNDER_REVIEW", "allowedActions": ["APPROVE", "REJECT", "EDIT_SCHEDULE"] }
+```
+
+## Events — เปลี่ยนสถานะ (actions)
+
+ทุก action เรียก service `transitionStatus(eventId, action, actor)`:
+1. เช็คสิทธิ์และสถานะตาม state machine (ไม่ผ่าน → 403 หรือ 409)
+2. `UPDATE ... WHERE id = ? AND status = <สถานะเดิม>` — อัปเดต 0 แถว = มีคนเปลี่ยนไปก่อน → 409
+3. บันทึก `event_status_histories` (cron ใช้ `changedById = null`)
+
+| Method | Path | ใคร | จากสถานะ → ไป | หมายเหตุ |
+|---|---|---|---|---|
+| POST | `/events/:id/submit` | C (เจ้าของ) | DRAFT, REJECTED → SUBMITTED | snapshot ราคาใหม่; เช็คของว่างแบบไม่ล็อก — ถ้าไม่พอตอบสำเร็จพร้อม `warnings` |
+| POST | `/events/:id/cancel` | C (เจ้าของ) | DRAFT, SUBMITTED, UNDER_REVIEW, REJECTED, APPROVED → CANCELLED | ถ้าเคย APPROVED ของจะถูกปล่อยคืนเอง (คำนวณจากสถานะ) |
+| POST | `/events/:id/start-review` | S, A | SUBMITTED → UNDER_REVIEW | ตั้ง `assignedStaffId = ผู้กด` |
+| POST | `/events/:id/approve` | S (คนรับผิดชอบ), A | UNDER_REVIEW → APPROVED | **transaction + `SELECT ... FOR UPDATE` บน products (เรียงตาม id)** · ของไม่พอ → 409 `INSUFFICIENT_STOCK` |
+| POST | `/events/:id/reject` | S (คนรับผิดชอบ), A | UNDER_REVIEW → REJECTED | body `{ reason }` **บังคับ** → เก็บใน `rejectReason` และ `note` ของ history |
+| POST | `/events/:id/prepare` | S (คนรับผิดชอบ), A | APPROVED → PREPARING | |
+| POST | `/events/:id/deploy` | S (คนรับผิดชอบ), A | PREPARING → DEPLOYED | |
+| POST | `/events/:id/await-return` | S (คนรับผิดชอบ), A | DEPLOYED → AWAITING_RETURN | ปุ่ม manual (cron ทำให้อัตโนมัติเมื่อเลย `endAt`) |
+| POST | `/events/:id/mark-overdue` | S (คนรับผิดชอบ), A | AWAITING_RETURN → OVERDUE | ปุ่ม manual (cron ทำให้อัตโนมัติเมื่อเลย `returnDueAt`) |
+| POST | `/events/:id/return` | S (คนรับผิดชอบ), A | AWAITING_RETURN, OVERDUE → RETURNED | body `{ note? }` |
+
+> เลือก endpoint แยกตาม action แทน `POST /events/:id/transitions { to }` เพราะแต่ละ action มี body และกฎต่างกัน (เช่น reject ต้องมี reason) ทำให้ validate ด้วย Zod ได้ชัดเจน และอ่าน log ง่าย
+
+## Events — งานของ Staff/Admin อื่นๆ
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| PATCH | `/events/:id/schedule` | S (คนรับผิดชอบ), A | ปรับ `{ prepDays?, returnDueAt? }` ได้เมื่อ SUBMITTED–DEPLOYED · ถ้าอยู่ในสถานะจองจริง → เช็คของว่างใหม่ด้วย transaction + `FOR UPDATE` |
+| PATCH | `/events/:id/assignee` | A | `{ staffId }` เปลี่ยนคนรับผิดชอบ (ต้องเป็น STAFF หรือ ADMIN) · บันทึก history พร้อม note |
+
+## Internal (cron)
+
+| Method | Path | ใคร | คำอธิบาย |
+|---|---|---|---|
+| POST | `/internal/cron/status-sweep` | ต้องมี header `X-Cron-Secret` | DEPLOYED ที่เลย `endAt` → AWAITING_RETURN; AWAITING_RETURN ที่เลย `returnDueAt` → OVERDUE · ให้ scheduler ภายนอกเรียกเมื่อ server หลับได้ (node-cron ในแอปเรียก service เดียวกัน) |
+
+## Health
+
+| Method | Path | คำอธิบาย |
+|---|---|---|
+| GET | `/health` | ใช้เช็คว่า server และ DB ทำงาน (สำหรับ deploy) |
+
+---
+
+## สิทธิ์ของ Staff (สรุป)
+- Staff ทุกคนดู Event ทั้งหมดได้ และกด `start-review` งานที่ยังไม่มีคนรับได้
+- action หลังจากนั้นทำได้เฉพาะ **Staff ที่รับผิดชอบงานนั้น** หรือ **Admin**
+- Admin ทำได้ทุก action กับทุกงาน และเปลี่ยนคนรับผิดชอบได้
+
+## ตัวอย่าง `POST /events`
+```json
+{
+  "name": "Bangkok Night Run 2026",
+  "location": "สวนลุมพินี กรุงเทพฯ",
+  "startAt": "2026-12-20T11:00:00.000Z",
+  "endAt": "2026-12-20T16:00:00.000Z",
+  "prepDays": 2,
+  "attendees": 3000,
+  "budget": "80000.00",
+  "items": [
+    { "productId": "0193a5c2-0000-7000-8000-000000000001", "quantity": 6 },
+    { "productId": "0193a5c2-0000-7000-8000-000000000002", "quantity": 2 }
+  ]
+}
+```

@@ -1,0 +1,189 @@
+# CrowdSafe — Project Context
+
+**ชื่อโปรเจค:** CrowdSafe · **repo:** `crowdsafe` · **คำอธิบาย:** Safety monitoring equipment request & deployment system
+(ห้ามใช้ชื่อบริษัทหรือชื่อผลิตภัณฑ์ของ Canal One ในชื่อโปรเจค)
+
+> Portfolio project สำหรับสัมภาษณ์งานตำแหน่ง Full Stack Developer ที่ **Canal One** (canalone.io)
+> ไฟล์นี้สรุปการตัดสินใจทั้งหมดจากการวางแผนกับ Claude บนเว็บ — อ่านก่อนเริ่มทำงานทุกครั้ง
+
+## เป้าหมายของโปรเจค
+- โชว์ทักษะ Full Stack (Next.js + Node/Express + PostgreSQL) ในโดเมนที่ใกล้กับธุรกิจของ Canal One
+- Canal One ทำ AI video analytics บน CCTV เดิม (ระบบ ASAP: ตรวจจับไฟ ควัน บุกรุก น้ำท่วม อุบัติเหตุ PPE), บริการโดรน, เซนเซอร์สิ่งแวดล้อม, IOC และแจ้งเตือนผ่านแอป/LINE/วิทยุ/ไซเรน
+- เน้น logic และโครงสร้างโค้ดที่ดีมากกว่าความสวยของ UI
+
+## แนวคิดของระบบ
+เว็บให้ลูกค้าส่งคำขอติดตั้ง/ยืมอุปกรณ์เฝ้าระวังความปลอดภัยสำหรับงาน (Event)
+อุปกรณ์ตัวอย่าง: ชุดกล้อง AI CCTV, โดรน, เซนเซอร์ควัน/ความร้อน, เครื่องตรวจ PPE
+
+### Roles
+- **Customer**: สร้าง Event (ชื่องาน, วัน/เวลาเริ่ม-จบ, จำนวนคน, อุปกรณ์ที่ต้องการ + จำนวน, งบประมาณ) และดูสถานะ Event ของตัวเอง
+- **Staff**: ดู Event เพื่อประเมิน แล้ว approve/reject และดำเนินงานต่อ
+- **Admin**: ทำได้ทุกอย่างเหมือน Staff + จัดการ stock สินค้า (เพิ่ม/แก้/ลบ, จำนวนชิ้น)
+
+### ฟีเจอร์หลัก (จุดขายตอนสัมภาษณ์)
+1. **จอง stock ตามช่วงวัน**: ของว่าง = totalStock − จำนวนที่ถูกจองในช่วงวันที่ทับกัน ต้องใช้ transaction + row lock (`SELECT ... FOR UPDATE`) กันจองเกินเมื่อมีคนกดพร้อมกัน ← หัวใจของโปรเจค เขียน unit test ให้ส่วนนี้
+2. **สถานะของ Event**: Draft → Submitted → Under Review → Approved / Rejected → Deployed → Returned พร้อม audit log (StatusHistory: ใคร เปลี่ยนเป็นอะไร เมื่อไหร่)
+3. **สิทธิ์ตาม role**: เช็คที่ Express middleware (`auth`, `requireRole`) ไม่ใช่แค่ซ่อนปุ่มใน UI
+4. Staff ประเมินงาน: เทียบอุปกรณ์ที่ขอกับจำนวนคนและงบ
+5. (ทำเพิ่มถ้ามีเวลา) แจ้งเตือน LINE Messaging API, dashboard การใช้อุปกรณ์, หน้า incident log จำลอง
+
+## Business Rules (ตัดสินใจแล้ว)
+
+### สถานะของ Event
+```
+DRAFT → SUBMITTED → UNDER_REVIEW → APPROVED → PREPARING → DEPLOYED → AWAITING_RETURN → RETURNED
+                                 ↘ REJECTED → (แก้ไข) → SUBMITTED            ↘ OVERDUE → RETURNED
+CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, REJECTED, APPROVED (ก่อน PREPARING)
+```
+- สถานะที่ "จองของจริง" (นับเป็นของที่ถูกใช้): APPROVED, PREPARING, DEPLOYED, AWAITING_RETURN, OVERDUE
+- DEPLOYED → AWAITING_RETURN: cron job เปลี่ยนเมื่อเลย endAt **และ** Staff กดเองได้
+- AWAITING_RETURN → OVERDUE: cron job เปลี่ยนเมื่อเลย returnDueAt **และ** Staff กดเองได้
+- cron และปุ่ม manual เรียก service function เดียวกัน (`transitionStatus`) ซึ่งเช็คว่าสถานะปัจจุบันเปลี่ยนไปสถานะใหม่ได้ (state machine) และบันทึก StatusHistory (cron ใช้ actor = SYSTEM / changedById = null)
+- การเปลี่ยนสถานะต้อง idempotent: `UPDATE ... WHERE id = ? AND status = <สถานะเดิม>` กัน cron กับ Staff เปลี่ยนชนกัน
+
+### Customer
+- สมัครสมาชิกเองได้
+- Event: ชื่องาน, startAt, endAt, สถานที่, รายการอุปกรณ์ + จำนวน, งบประมาณ, จำนวนคน, จำนวนวันเตรียมงานล่วงหน้า (ลูกค้าเสนอ Staff ปรับได้ — UI กรอกเป็นจำนวนวัน แต่ backend แปลงเป็น `prepareStartAt` ก่อนบันทึก)
+- แก้ไขได้เฉพาะสถานะ DRAFT, SUBMITTED, REJECTED (ถ้าแก้ตอน REJECTED แล้วส่งใหม่ → SUBMITTED)
+- **ลบจริงได้เฉพาะ DRAFT** สถานะอื่นใช้ยกเลิก (CANCELLED)
+- เห็นเหตุผลที่ถูก reject
+
+### Staff
+- ดู Event, เริ่ม review (SUBMITTED → UNDER_REVIEW), Approve หรือ Reject (**บังคับใส่เหตุผล**)
+- **คนรับผิดชอบ (`assignedStaffId`)**: Staff หยิบงานเอง — กด "เริ่ม review" แล้วระบบตั้งให้เป็นคนรับผิดชอบอัตโนมัติ; Admin เปลี่ยนคนรับผิดชอบได้
+- Staff ทุกคนดูงานทั้งหมดและหยิบงานที่ยังไม่มีคนรับได้ แต่ action หลังจากนั้นทำได้เฉพาะคนรับผิดชอบหรือ Admin
+- ปุ่ม PREPARING (เมื่อถึงช่วงเตรียมงาน), DEPLOYED (ติดตั้งเสร็จ), RETURNED (คืนของแล้ว)
+- กำหนด returnDueAt ได้ (ค่าเริ่มต้น = endAt + 5 วัน) และปรับจำนวนวันเตรียมงานได้
+- ถ้าปรับวันเตรียมหรือวันคืนหลัง approve แล้ว → ต้องเช็คของว่างใหม่
+
+### Admin
+- ทำได้ทุกอย่างเหมือน Staff กับทุกงาน + เปลี่ยนคนรับผิดชอบ
+- สร้างบัญชี Staff: **ยังไม่ทำหน้า UI** ใช้ seed แทน
+- จัดการอุปกรณ์: เพิ่ม/ลบ, เพิ่ม/ลดจำนวน stock
+- ลดจำนวน stock ต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคตไม่ได้
+- ลบอุปกรณ์: (1) ห้ามลบถ้ามี Event ในสถานะ SUBMITTED ถึง OVERDUE ใช้อยู่ (2) ใช้ soft delete ด้วย `isActive = false` อุปกรณ์จะหายจากหน้าสร้าง Event แต่ประวัติยังอยู่ ส่วน DRAFT ที่มีอุปกรณ์นี้จะแสดงคำเตือนว่าอุปกรณ์นี้ไม่มีให้บริการแล้ว
+
+### ราคาและ snapshot
+- สินค้ามีราคาต่อชิ้น (unitPrice) ไม่คิดตามวัน; ค่าใช้จ่ายรวม = Σ(quantity × unitPrice)
+- DRAFT: แสดงราคาปัจจุบันของสินค้าเสมอ
+- ตอน Submit: บันทึก snapshot `productName`, `unitPrice` ลง EventItem
+- ถ้าลูกค้าแก้ไขตอน SUBMITTED/REJECTED: snapshot ใหม่ด้วยราคาปัจจุบัน (ลูกค้าเห็นราคาบนฟอร์มตอนกดส่ง จึงรู้ตัวเสมอ)
+- Admin แก้ราคาสินค้า ไม่กระทบ Event ที่ submit ไปแล้ว
+
+### ช่วงเวลาที่ของถูกจอง (reservation window)
+- ช่วงที่กันของ = `prepareStartAt` → `returnDueAt` (เก็บเป็นคอลัมน์จริงทั้งคู่ ทำ index ได้ และ query ด้วย Prisma ปกติได้)
+- **ไม่เก็บ `prepDays`** เพื่อไม่ให้มีข้อมูลซ้ำซ้อน (single source of truth); จำนวนวันเตรียมงานบน UI คำนวณจาก `startAt − prepareStartAt`
+- เมื่อลูกค้าหรือ Staff เลื่อน `startAt` ต้องเลื่อน `prepareStartAt` ตามด้วย → ทุกการแก้ไขวันที่ต้องผ่าน service function เดียว (`updateEventSchedule`)
+- ใช้ช่วงนี้เช็คของว่าง ไม่ใช่แค่วันงาน
+
+### การเช็คของว่าง
+- ฟอร์มสร้าง Event: แสดงของว่าง (เพื่อ UX เท่านั้น ไม่ได้รับประกันว่าจองได้)
+- ตอน Submit: เช็คแบบไม่ล็อก ถ้าไม่พอให้เตือน
+- ตอน Approve: **เช็คจริง** ใน transaction + `SELECT ... FOR UPDATE` ล็อกแถว Product (เรียงตาม productId กัน deadlock)
+- เช็คซ้ำเมื่อ: Staff ปรับวันเตรียมหรือวันคืน, Admin ลด stock
+- ของที่ถูกใช้ = ผลรวม quantity ของ EventItem ที่ Event อยู่ในสถานะจองจริงและช่วงเวลาทับกัน (`a.start < b.end AND a.end > b.start`) — version แรกใช้ผลรวม (ปลอดภัย ไม่จองเกินแน่นอน) แต่อาจคิดว่าของไม่พอทั้งที่จริงพอ อัปเกรดเป็นคำนวณ peak รายวันได้ทีหลัง
+
+### Seed data
+- Customer 2, Staff 2, Admin 1 + อุปกรณ์ตัวอย่าง + Event ตัวอย่างหลายสถานะ
+
+## Tech Stack
+- **Frontend**: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui + React Hook Form + Zod
+- **Backend**: Express + TypeScript + Prisma ORM 7 (ใช้รุ่น stable 7.x ห้ามใช้ 8 RC)
+  - ⚠️ npm tag `latest` ของ Prisma ชี้ไปที่ 8.0.0-rc แล้ว → **ต้องระบุ `@7` ทุกครั้งที่ install**: `npm install @prisma/client@7 @prisma/adapter-pg@7` และ `npm install -D prisma@7` ห้ามพิมพ์ `npm install prisma` เฉยๆ; ใน package.json ใช้ `"^7.x.x"`
+  - Prisma 8 เขียนใหม่ทั้งหมด (contract.prisma, `@prisma/orm-postgres`, query คนละแบบ) — schema และโค้ดในโปรเจคนี้เป็นแบบ Prisma 7
+  - เอกสารบน prisma.io ตอนนี้แสดง Prisma 8 เป็นค่าเริ่มต้น เวลาค้นวิธีใช้ให้ดูเอกสารของ v7
+  - Prisma 7 ต่างจากรุ่นเก่า: generator `provider = "prisma-client"` + `output` บังคับ (client อยู่ที่ `src/generated/prisma` → ใส่ใน .gitignore); URL ของ DB อยู่ใน `prisma.config.ts` ไม่ใช่ใน schema; ต้องใช้ driver adapter `@prisma/adapter-pg`; seed ตั้งใน `prisma.config.ts`
+  - import client จาก `src/lib/prisma.ts` (instance เดียวทั้งแอป)
+  - referential actions: Event→User (ลูกค้า) Restrict, Event→User (คนรับผิดชอบ) SetNull, EventProductItem→Event Cascade, EventProductItem→Product Restrict (ใช้ soft delete), History→Event Cascade, History→User SetNull
+- **Database**: PostgreSQL (เลือกเพราะข้อมูลเป็น relational, ต้องการ transaction สำหรับ stock และมี range type/exclusion constraint สำหรับเช็ควันทับกัน)
+- **Infra**: Docker Compose (api + db) สำหรับ dev; deploy FE บน Vercel, BE บน Render/Railway, DB บน Neon/Supabase
+- **อื่นๆ**: Swagger API docs, unit test logic การจอง, seed data ครบ 3 role
+
+## Auth Design
+- Express สร้าง JWT แล้วส่ง `Set-Cookie` เป็น httpOnly cookie (FE ไม่แตะ token เลย)
+- Cookie options: `httpOnly: true`, `secure: true`, `sameSite: "lax"` (ถ้า FE/BE คนละโดเมนอาจต้องใช้ `"none"` + `secure`)
+- JWT payload: `{ userId, role }` — ห้ามใส่ข้อมูลลับ
+- FE เรียก API ด้วย `credentials: "include"`; Express ตั้ง CORS `credentials: true` + origin ของ FE
+- เหตุผล: httpOnly กัน XSS ขโมย token, SameSite กัน CSRF
+- ถ้า cookie ข้ามโดเมนมีปัญหาตอน deploy → พิจารณา BFF pattern (Next.js Route Handler เป็นตัวกลางถือ cookie)
+- ห้ามใช้ `dangerouslySetInnerHTML` กับ input ของผู้ใช้; validate input ฝั่ง BE ด้วย Zod
+
+## Data Model (✅ ตรวจแล้ว)
+- **แหล่งความจริงคือ `backend/prisma/schema.prisma`** — ถ้าแก้ DB ให้แก้ที่นี่ก่อน แล้วอัปเดต `docs/schema.dbml` ให้ตรงกัน (`docs/schema.dbml` มีไว้ดู diagram บน dbdiagram.io และใส่ README)
+ชื่อใน DB เป็น snake_case พหูพจน์; ใน Prisma ใช้ camelCase แล้ว map ด้วย `@map` / `@@map`
+- **users**: id, email (unique), name, password_hash, role (user_role: CUSTOMER | STAFF | ADMIN, default CUSTOMER), created_at, updated_at
+- **products**: id, name, total_stock, unit_price decimal(12,2), is_active (soft delete), image_url, created_at, updated_at
+- **events**: id, customer_id (FK → users), assigned_staff_id (FK → users, null ได้ = ยังไม่มีคนรับ), name, location (text ช่องเดียว), start_at, end_at, prepare_start_at, return_due_at, attendees, budget decimal(12,2), status (event_status, default DRAFT), reject_reason, created_at, updated_at
+  - index: customer_id, assigned_staff_id, (status, prepare_start_at, return_due_at) สำหรับ query เช็คของว่าง
+- **event_product_items** (junction table Event ↔ Product แบบ N:M): id, event_id (FK), product_id (FK), quantity, product_name (snapshot), unit_price (snapshot), created_at
+  - unique (event_id, product_id) กันสินค้าซ้ำในงานเดียว; index product_id
+- **event_status_histories**: id, event_id (FK), from_status (null = ตอนสร้าง), to_status, changed_by_id (FK → users, null = SYSTEM/cron), note, created_at; index event_id
+
+Relationships: users 1:N events (ในฐานะลูกค้า), users 0..1:N events (ในฐานะคนรับผิดชอบ — Prisma ต้องตั้งชื่อ relation "EventCustomer" / "EventAssignedStaff"), events 1:N event_product_items, products 1:N event_product_items, events 1:N event_status_histories, users 0..1:N event_status_histories
+
+การตัดสินใจด้านชนิดข้อมูล:
+- **ID ทุกตาราง (และ FK) ใช้ UUID v7** ชนิด `uuid` ของ PostgreSQL — Prisma: `String @id @default(uuid(7)) @db.Uuid`
+  - เหตุผล: เดาไม่ได้ (กัน enumeration/IDOR และไม่เผยจำนวนข้อมูล) แต่ยังเรียงตามเวลาได้ จึงไม่ทำให้ B-tree index กระจายเหมือน UUID v4
+  - UUID ไม่ใช่ตัวป้องกันหลัก: ทุก endpoint ต้องเช็คสิทธิ์ความเป็นเจ้าของเสมอ (เช่น Customer ดูได้เฉพาะ Event ที่ customerId ตรงกับตัวเอง)
+  - ค่า default สร้างโดย Prisma Client ไม่ใช่ DB → insert ผ่าน raw SQL ต้องใส่ id เอง
+  - raw SQL ที่ส่ง array ของ id ต้อง cast: `WHERE id = ANY(${ids}::uuid[])`
+  - validate รูปแบบ UUID ของ path param ด้วย Zod (`z.uuid()`) ก่อน query
+- เงินใช้ decimal(12,2) เสมอ ห้ามใช้ float (Prisma คืนค่าเป็น Decimal object และเป็น string ใน JSON)
+- **เงินใน API ส่งเป็น string ทศนิยม** เช่น `"1500.10"` ทั้งขาเข้าและขาออก (JSON ไม่มีชนิด decimal, number ของ JS เป็น float) — ขาเข้า validate ด้วย Zod `z.string().regex(/^\d{1,10}(\.\d{1,2})?$/)` แล้วส่ง string ให้ Prisma ได้เลย
+- **backend เป็นคนคำนวณยอดเงิน** (`lineTotal` ต่อรายการ, `totalCost` ต่องาน) แล้วส่งให้ FE; FE แปลงเป็น number เพื่อแสดงผล (`Intl.NumberFormat`) และ preview ระหว่างกรอกฟอร์มเท่านั้น
+- เวลาใช้ timestamptz (เก็บเป็น UTC)
+- validate ค่าที่ DB ไม่ได้เช็ค (quantity > 0, end_at > start_at, prepare_start_at ≤ start_at, return_due_at ≥ end_at) ด้วย Zod ใน backend
+
+## หน้าจอและ Route (Next.js)
+แยก route ตาม role แต่ใช้ component ร่วมกัน (`<EventTable>`, `<EventStatusBadge>`, `<EventDetail>`, `<EventActions>`, `<EventForm>`)
+- ป้องกันสิทธิ์ใน `middleware.ts` ตาม prefix: `/my-events/*` = CUSTOMER, `/manage/*` = STAFF หรือ ADMIN, `/admin/*` = ADMIN (backend ต้องเช็คซ้ำเสมอ)
+- หลัง login: Customer → `/my-events`, Staff/Admin → `/manage/events`
+- หน้ารายละเอียด Event: `<EventActions>` แสดงปุ่มตาม `allowedActions` ที่ backend ส่งมา (FE ไม่เขียนกฎซ้ำ)
+- `<EventForm>` ใช้ทั้งสร้างและแก้ไข (Customer เท่านั้น); Staff ปรับวันเตรียม/วันคืนผ่าน dialog ในหน้ารายละเอียด
+
+| Route | ใคร | หน้า |
+|---|---|---|
+| `/login`, `/register` | ทุกคน | |
+| `/my-events` | C | รายการงานของฉัน + ปุ่มสร้างงาน |
+| `/my-events/new` | C | สร้างงาน |
+| `/my-events/[id]` | C (เจ้าของ) | รายละเอียด + ส่ง/ยกเลิก/ลบ draft |
+| `/my-events/[id]/edit` | C (เจ้าของ) | แก้ไข (DRAFT, SUBMITTED, REJECTED) |
+| `/manage/events` | S, A | คิวงาน + filter สถานะ / คนรับผิดชอบ (ฉัน, ยังไม่มีคนรับ, รายคน) / ช่วงวัน / ค้นหา |
+| `/manage/events/[id]` | S, A | รายละเอียด + ปุ่มเปลี่ยนสถานะ + dialog ปรับวัน + (A) เปลี่ยนคนรับผิดชอบ |
+| `/admin/products` | A | รายการสินค้า |
+| `/admin/products/new` | A | เพิ่มสินค้า |
+| `/admin/products/[id]` | A | รายละเอียด + งานที่จองสินค้านี้อยู่ |
+| `/admin/products/[id]/edit` | A | แก้ไขสินค้า |
+| `/403`, `/404` | ทุกคน | ไม่มีสิทธิ์ / ไม่พบ |
+
+## API
+ฉบับเต็มอยู่ใน **`docs/api-endpoints.md`** (conventions, status codes, endpoint ทั้งหมด, state machine ของ actions)
+- Event actions เป็น endpoint แยกตาม action: `POST /events/:id/{submit|cancel|start-review|approve|reject|prepare|deploy|await-return|mark-overdue|return}` ทุกตัวเรียก `transitionStatus`
+- `GET /events` สำหรับ Customer: backend บังคับ `customerId = ตัวเอง` เสมอ; Event ของคนอื่นตอบ 404
+- 409 = ขัดกับสถานะปัจจุบัน (ของไม่พอ, เปลี่ยนสถานะไม่ได้, มีคนเปลี่ยนไปก่อน, ลบสินค้าที่ถูกใช้)
+
+## โครงสร้าง Repo
+Monorepo:
+```
+/frontend   # Next.js
+/backend    # Express + Prisma
+/docs       # schema.dbml (ใช้ดู diagram / ใส่ README), api-endpoints.md
+docker-compose.yml
+CLAUDE.md
+```
+
+## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
+- [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)
+- Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
+- [ ] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
+- [ ] Step 2: Auth — register/login/logout + middleware; หน้า login ฝั่ง FE (เชื่อม FE↔BE ให้เร็ว เพื่อเจอปัญหา CORS/cookie แต่เนิ่นๆ)
+- [ ] Step 3: Product/Stock CRUD (Admin)
+- [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
+- [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
+- [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
+
+## แนวทางการทำงานกับ Claude
+- ผู้ใช้กำลังเรียนรู้ไปด้วย: อธิบายแนวคิดเป็นภาษาไทยเมื่อเจอเรื่องใหม่ (เคยอธิบายไปแล้ว: JWT, httpOnly cookie, XSS, CSRF, BFF, ER diagram + crow's foot, junction table, 1NF, transaction, race condition, `SELECT ... FOR UPDATE`, deadlock, SQL injection กับ `$queryRaw`, index แบบเดี่ยว/แบบคู่ + leftmost prefix, decimal vs float, เงินเป็น string ใน JSON, UUID v7 vs v4 + IDOR, Prisma relation/`@map`/`@updatedAt`, onDelete ทั้ง 5 แบบ, soft delete)
+- ชี้จุดที่มักโดนถามตอนสัมภาษณ์เมื่อเกี่ยวข้อง
+- commit ทีละเรื่องด้วย message ที่ชัดเจน
+- อัปเดต checklist ในไฟล์นี้เมื่อจบแต่ละ Step
