@@ -1,0 +1,30 @@
+# Dev environment: ตอนนี้มีแค่ PostgreSQL (service `api` จะเพิ่มทีหลัง)
+# เริ่ม:  docker compose up -d
+# หยุด:   docker compose down        (ข้อมูลยังอยู่ใน volume)
+# ล้าง:   docker compose down -v     (ลบข้อมูลทั้งหมด)
+
+services:
+  db:
+    # ระบุ major version (ไม่ใช้ latest) เพื่อให้รันที่ไหนก็ได้ผลเหมือนกัน และตรงกับ Neon ตอน deploy
+    image: postgres:18
+    container_name: crowdsafe-db
+    # เปิดใหม่เองเมื่อ crash หรือ Docker รีสตาร์ท ยกเว้นตอนที่เราสั่ง stop เอง
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crowdsafe
+      POSTGRES_PASSWORD: crowdsafe
+      POSTGRES_DB: crowdsafe
+    ports:
+      - "5432:5432"
+    volumes:
+      # PG 18+: mount ที่ /var/lib/postgresql (ข้อมูลจริงอยู่ใน /var/lib/postgresql/18/docker)
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crowdsafe -d crowdsafe"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+# named volume: เก็บข้อมูล DB แยกจาก container จึงไม่หายตอน `docker compose down`
+volumes:
+  db-data:

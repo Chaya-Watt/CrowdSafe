@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.next/
+out/
+
+# Prisma generated client (สร้างใหม่ได้ด้วย `npx prisma generate`)
+backend/src/generated/
+
+# Environment variables (มีความลับ — commit แค่ .env.example)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Test coverage
+coverage/
