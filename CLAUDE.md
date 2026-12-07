@@ -95,7 +95,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
   - Prisma 7 ต่างจากรุ่นเก่า: generator `provider = "prisma-client"` + `output` บังคับ (client อยู่ที่ `src/generated/prisma` → ใส่ใน .gitignore); URL ของ DB อยู่ใน `prisma.config.ts` ไม่ใช่ใน schema; ต้องใช้ driver adapter `@prisma/adapter-pg`; seed ตั้งใน `prisma.config.ts`
   - import client จาก `src/lib/prisma.ts` (instance เดียวทั้งแอป)
   - referential actions: Event→User (ลูกค้า) Restrict, Event→User (คนรับผิดชอบ) SetNull, EventProductItem→Event Cascade, EventProductItem→Product Restrict (ใช้ soft delete), History→Event Cascade, History→User SetNull
-- **Database**: PostgreSQL (เลือกเพราะข้อมูลเป็น relational, ต้องการ transaction สำหรับ stock และมี range type/exclusion constraint สำหรับเช็ควันทับกัน)
+- **Database**: PostgreSQL 18 (image `postgres:18` ไม่ใช้ `latest`/alpine — ตรงกับค่าเริ่มต้นของ Neon, มี `uuidv7()` ในตัว) (เลือก PostgreSQL เพราะข้อมูลเป็น relational, ต้องการ transaction สำหรับ stock และมี range type/exclusion constraint สำหรับเช็ควันทับกัน)
 - **Infra**: Docker Compose (api + db) สำหรับ dev; deploy FE บน Vercel, BE บน Render/Railway, DB บน Neon/Supabase
 - **อื่นๆ**: Swagger API docs, unit test logic การจอง, seed data ครบ 3 role
 
@@ -175,7 +175,7 @@ CLAUDE.md
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
 - [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)
 - Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
-- [ ] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
+- [x] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
 - [ ] Step 2: Auth — register/login/logout + middleware; หน้า login ฝั่ง FE (เชื่อม FE↔BE ให้เร็ว เพื่อเจอปัญหา CORS/cookie แต่เนิ่นๆ)
 - [ ] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
