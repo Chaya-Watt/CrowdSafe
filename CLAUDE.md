@@ -172,6 +172,36 @@ docker-compose.yml
 CLAUDE.md
 ```
 
+## Backend Architecture (ตกลงแล้ว)
+Layered + แบ่งโฟลเดอร์ตามฟีเจอร์ — request ไหลแบบนี้:
+```
+global middleware → route → auth → requireRole → validate(zod) → controller → service → domain → prisma
+error จากทุกชั้น → middlewares/error-handler.ts → { error: { code, message, details? } }
+```
+| ชั้น | ทำ | ห้ามทำ |
+|---|---|---|
+| route (`*.routes.ts`) | ผูก path + middleware + controller | logic |
+| controller | อ่านค่าที่ validate แล้ว, เรียก service, เลือก status, map เป็น DTO | query DB, กฎธุรกิจ |
+| service | กฎธุรกิจ, transaction, เช็ค ownership/assignee, throw `AppError` | แตะ `req`/`res` (cron ต้องเรียกได้) |
+| domain (`modules/events/domain/`) | pure function: state machine, ของว่าง, คำนวณวัน — unit test ได้ไม่ต้องมี DB | import prisma/express |
+
+```
+backend/src/
+├─ app.ts (ตั้งค่า app) · server.ts (listen, shutdown, cron) · routes.ts (รวม router ใต้ /api)
+├─ config/env.ts      อ่าน env ผ่าน Zod ที่เดียว — ห้ามใช้ process.env ที่อื่น
+├─ lib/               prisma.ts, logger, jwt, password
+├─ errors/app-error.ts  AppError + badRequest/unauthorized/forbidden/notFound/conflict
+├─ middlewares/       error-handler, not-found, auth, require-role, validate, rate-limit
+├─ modules/<feature>/ <feature>.{routes,controller,service,schemas,dto}.ts
+├─ jobs/              cron (เรียก service เดียวกับปุ่ม manual)
+└─ generated/prisma   (gitignored)
+```
+- error-handler แปลง: `AppError` → status ของมัน, `ZodError` → 400 `VALIDATION_ERROR`, Prisma P2002 → 409, P2025 → 404, body-parser 4xx → ส่งต่อ, อื่นๆ → 500 (ไม่เผยรายละเอียด)
+- service รับ `db = prisma` เป็นพารามิเตอร์ → ใช้ได้ทั้งเดี่ยวและใน `prisma.$transaction`
+- Express 5: `req.query` อ่านอย่างเดียว → validate middleware เก็บค่าที่ parse แล้วไว้ที่อื่น; async error ไม่ต้อง try/catch
+- Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format` ก่อน commit
+- import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
+
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
 - [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)
 - Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
