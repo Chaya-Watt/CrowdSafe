@@ -198,8 +198,10 @@ backend/src/
 ```
 - error-handler แปลง: `AppError` → status ของมัน, `ZodError` → 400 `VALIDATION_ERROR`, Prisma P2002 → 409, P2025 → 404, body-parser 4xx → ส่งต่อ, อื่นๆ → 500 (ไม่เผยรายละเอียด)
 - service รับ `db = prisma` เป็นพารามิเตอร์ → ใช้ได้ทั้งเดี่ยวและใน `prisma.$transaction`
-- Express 5: `req.query` อ่านอย่างเดียว → validate middleware เก็บค่าที่ parse แล้วไว้ที่ `res.locals.validated`; async error ไม่ต้อง try/catch
-- Validation: schema ต่อ endpoint เป็น object `{ body?, params?, query? }` ใน `<feature>.schemas.ts` → route ใช้ `validate(schema)` และ controller ใช้ `getValidated(res, schema)` (ได้ type ครบ ค่าแปลงชนิดแล้ว)
+- Express 5: `req.query` อ่านอย่างเดียว → validate middleware เก็บค่าที่ parse แล้วไว้ที่ `req.validated` (type ประกาศใน `src/types/express.d.ts`); async error ไม่ต้อง try/catch
+- Validation: schema ต่อ endpoint เป็น object `{ body?, params?, query? }` ใน `<feature>.schemas.ts` → route ใส่ `validate(schema)` **เสมอ** (เป็น middleware เพื่อให้ input ผิดไม่ถึง controller เลย) และ controller อ่านด้วย `getValidated(req, schema)` เท่านั้น — ห้ามอ่าน `req.body`/`req.query` ดิบ (ยังไม่ trim/lowercase/แปลงชนิด); ลืมใส่ `validate()` → `getValidated` throw ทันที
+- Enum: ใช้ enum ที่ Prisma generate (`UserRole.CUSTOMER`, `EventStatus.APPROVED`) import จาก `generated/prisma/client.js` — ห้ามพิมพ์สตริงเองหรือสร้าง enum ซ้ำ
+- User ใน response: ผ่าน `toUserDto` เสมอ; Prisma client ตั้ง global `omit: { user: { passwordHash: true } }` → query ไหนต้องใช้ hash (login) ให้ขอเองด้วย `omit: { passwordHash: false }`
 - Logging: ใช้ `req.log` ใน handler (มี request id) หรือ `logger` จาก `lib/logger.ts` — ห้ามใช้ `console.log` (ยกเว้น `config/env.ts` ที่รันก่อน logger)
 - Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format` ก่อน commit

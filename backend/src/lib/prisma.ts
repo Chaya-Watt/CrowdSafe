@@ -10,4 +10,9 @@ const adapter = new PrismaPg({
   connectionString: env.DATABASE_URL,
 })
 
-export const prisma = new PrismaClient({ adapter })
+export const prisma = new PrismaClient({
+  adapter,
+  // ไม่ดึง passwordHash ออกมาโดยค่าเริ่มต้น → ไม่มีทางหลุดไปใน response โดยไม่ตั้งใจ
+  // ที่ไหนต้องใช้จริง (login) ให้ขอเองด้วย omit: { passwordHash: false }
+  omit: { user: { passwordHash: true } },
+})

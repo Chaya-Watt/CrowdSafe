@@ -3,8 +3,14 @@
 //   แล้วส่งกลับใน response header → ผู้ใช้แจ้งปัญหามาพร้อม id ก็ค้น log เจอทันที
 // - ทุก handler ใช้ req.log ได้ ซึ่งแนบ request id ให้ทุกบรรทัดอัตโนมัติ
 import { randomUUID } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
 import { pinoHttp } from 'pino-http'
 import { logger } from '../lib/logger.js'
+
+// ใช้ path เต็มเสมอ: ระหว่างอยู่ใน sub-router (เช่น /api → /auth) Express ตัด req.url เหลือแค่ "/register"
+// แต่เก็บของเต็มไว้ที่ originalUrl ("/api/auth/register")
+const fullUrl = (req: IncomingMessage) =>
+  'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : req.url
 
 export const requestLogger = pinoHttp({
   logger,
@@ -26,8 +32,8 @@ export const requestLogger = pinoHttp({
     res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
   },
   customSuccessMessage: (req, res, responseTime) =>
-    `${req.method} ${req.url} ${res.statusCode} ${Math.round(responseTime)}ms`,
-  customErrorMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode} failed`,
+    `${req.method} ${fullUrl(req)} ${res.statusCode} ${Math.round(responseTime)}ms`,
+  customErrorMessage: (req, res) => `${req.method} ${fullUrl(req)} ${res.statusCode} failed`,
   // 4xx = ความผิดของ client (warn), 5xx = ของเรา (error)
   customLogLevel: (_req, res, err) => {
     if (err || res.statusCode >= 500) return 'error'
