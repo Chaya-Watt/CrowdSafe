@@ -1,6 +1,6 @@
-# Backend Notes — เหตุผลเบื้องหลังโค้ด
+# Notes — เหตุผลเบื้องหลังโค้ด
 
-โน้ตอธิบาย "ทำไม" ของการตัดสินใจในโค้ด backend (ย้ายมาจาก comment ในโค้ด) ใช้ทบทวนและเตรียมตอบคำถามสัมภาษณ์
+โน้ตอธิบาย "ทำไม" ของการตัดสินใจในโค้ด backend (ข้อ 1–14) และ frontend (ข้อ 15 ขึ้นไป) ใช้ทบทวนและเตรียมตอบคำถามสัมภาษณ์
 comment ในโค้ดเก็บไว้แค่สิ่งที่ถ้าลบแล้วคนจะแก้ผิด ส่วนคำอธิบายเชิงแนวคิดอยู่ที่นี่
 
 ---
@@ -260,3 +260,51 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 
 - FE ไม่แตะ token เลย: เบราว์เซอร์แนบ cookie ให้เอง (FE ต้องเรียกด้วย `credentials: "include"`)
 - ตั้ง/ลบ cookie อยู่ใน `auth.cookies.ts` ใช้จาก controller เท่านั้น (เป็นเรื่อง HTTP ไม่ใช่ business logic)
+
+---
+
+# Frontend Notes (Next.js 16)
+
+## 15. FE เรียก BE ผ่าน rewrites
+- "site" ของ cookie = scheme + โดเมนหลัก (ไม่นับ port) → `localhost:3000` กับ `localhost:4000` เป็น site เดียวกัน แต่ `xxx.vercel.app` กับ `yyy.onrender.com` คนละ site → cookie `SameSite=Lax` ไม่ถูกส่งถ้าเรียก BE ตรง
+- Next rewrites: เบราว์เซอร์เรียก `/api/...` ที่ origin ของ FE แล้ว Next ส่งต่อให้ Express → เห็น origin เดียว, cookie เป็น first-party, ไม่มี CORS preflight, บนเครื่องกับตอน deploy ทำงานเหมือนกัน (ต่างแค่ `BACKEND_URL`)
+- บริษัทจริงมักใช้ subdomain (`app.x.com` + `api.x.com`) หรือ reverse proxy origin เดียว (`x.com/api`) — rewrites คือแบบหลัง
+- แลกกับ: hop เพิ่ม 1 ชั้น และตอน deploy ต้องตั้ง `trust proxy` = 2
+
+## 16. Cache Components, shell, Suspense
+- **Suspense**: `<Suspense fallback={...}>` บอกว่าส่วนข้างในยังโหลดไม่เสร็จ ให้แสดง fallback ไปก่อน → หน้าขึ้นทันที ส่วนที่ช้าค่อย stream ตามมา
+- **Shell**: ส่วนของหน้าที่อยู่นอก Suspense และไม่ขึ้นกับว่าใครเปิด (header, เมนู, skeleton) → Next render ไว้ตั้งแต่ตอน build ส่งได้ทันที; ส่วนใน Suspense คือ "รู" ที่เติมตอนมี request (Partial Prerendering)
+- **cacheComponents**: เปลี่ยนจาก "static เป็นค่าเริ่มต้น + cache `fetch` ให้เอง (เดายาก)" เป็น "dynamic เป็นค่าเริ่มต้น + opt-in ด้วย `'use cache'`"
+  - อ่าน `cookies()`/`headers()`/`searchParams` นอก Suspense = build error (ข้อมูลของแต่ละคนใส่ใน shell ที่ทุกคนใช้ร่วมกันไม่ได้)
+  - navigation ใช้ React `<Activity>` ซ่อนหน้าเก่าแทนการทิ้ง → state เช่นฟอร์มที่พิมพ์ค้างยังอยู่เมื่อกลับมา
+- `partialPrefetching`: `<Link>` prefetch แค่ shell ของหน้าปลายทาง → กดแล้วเห็น shell ทันที
+
+## 17. ใครดึงข้อมูล (Hybrid) และใคร refresh token
+- ข้อจำกัด: refresh cookie มี `path=/api/auth` → ตอน render หน้า `/my-events` บน server ไม่ได้รับ และ Server Component ตั้ง cookie ไม่ได้ → ถ้าดึงข้อมูลบน server แล้ว access token หมดอายุ จะ refresh ไม่ได้
+- จึงใช้ **Hybrid**: Server Component ทำ shell, Client Component ดึงข้อมูลด้วย TanStack Query + `apiFetch`
+- ทางเลือกที่ไม่เลือก: ย้าย refresh cookie เป็น `path=/` ให้ `proxy.ts` refresh → refresh token (อายุ 7 วัน) ถูกส่งไปกับทุก request ยิ่งส่งบ่อยยิ่งมีโอกาสหลุด (least exposure) และ mutation ต้องใช้ Server Actions ซึ่งซ้ำกับ Express
+- แบ่งหน้าที่:
+  | ตัว | หน้าที่ |
+  |---|---|
+  | `apiFetch` | ยิง HTTP, แปลง error เป็น `ApiError`, เจอ 401 `TOKEN_EXPIRED` → refresh แล้วยิงใหม่ |
+  | TanStack Query | สถานะข้อมูลฝั่ง React: loading/error, cache, ไม่ยิงซ้ำ, โหลดใหม่หลัง mutation (`invalidateQueries`) — ไม่รู้ว่ามีการ refresh |
+- token 2 ตัว: access token ส่งทุก request แต่อายุสั้น (15 นาที); refresh token อายุยาวแต่ส่งเฉพาะ `/api/auth/*`
+
+## 18. `'use client'` / `'use server'` / `'use cache'`
+| directive | ความหมาย | โปรเจคนี้ |
+|---|---|---|
+| (ไม่ใส่) | Server Component — render บน server ไม่ส่ง JS ของ component ไป browser | layout, page, ส่วนแสดงผลอย่างเดียว |
+| `'use client'` | Client Component — ใช้ state, hook, event ได้ | ฟอร์ม, ตาราง (useQuery), ปุ่ม logout, providers |
+| `'use server'` | **Server Action** (function ที่ browser เรียกให้ไปทำงานบน Next server) — ไม่ได้แปลว่า Server Component | ไม่ใช้ |
+| `'use cache'` | cache ผลลัพธ์ของ function/component | แทบไม่ใช้ |
+- ใส่ `'use client'` ให้ลึกที่สุด (ที่ใบของ tree) → ส่วนที่เหลือยังอยู่ใน shell และ JS ที่ส่งไป browser น้อยลง
+
+## 19. โครงโฟลเดอร์ FE (แบ่งตามฟีเจอร์)
+- `app/` มีแค่ routing; โค้ดของฟีเจอร์อยู่ที่ `features/<feature>/` (api, queries, schemas, types, components) — เหมือน backend ที่แบ่งตาม module
+- route group `(auth)`, `(app)`: วงเล็บไม่ปรากฏใน URL ใช้แยก layout (หน้า login ไม่มีเมนู, หน้าที่ login แล้วมี header)
+- ชั้น: page → component → queries → api → `lib/api.ts` → rewrites → Express (component ห้าม `fetch` ตรง)
+
+## 20. Next.js กับ AI agent
+- เอกสารตรงรุ่นอยู่ใน `frontend/node_modules/next/dist/docs/` (ค้นด้วย `llms.txt`); `AGENTS.md` ถูก `next dev` สร้าง/อัปเดตเอง
+- `next dev` มี MCP endpoint `/_next/mcp` → ต่อผ่าน `next-devtools-mcp` (ใน `.mcp.json`) ให้ agent อ่าน error ของ browser, log, route และ compile route ได้เอง
+- Next skills (`next-dev-loop`, `next-performance` ฯลฯ) เหมาะกับงานเป็นขั้นตอน; งานวิจัยของ Vercel พบว่าเอกสารที่มากับแพ็กเกจให้ผลดีกว่า skill สำหรับความรู้ทั่วไป

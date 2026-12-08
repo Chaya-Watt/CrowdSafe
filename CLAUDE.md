@@ -220,6 +220,36 @@ backend/src/
 - **Comment ในโค้ด: ภาษาอังกฤษ สั้น บอก "ทำไม" ไม่บอก "ทำอะไร"** — เก็บเฉพาะสิ่งที่ถ้าลบแล้วคนจะแก้ผิด (เหตุผลด้านความปลอดภัย, กับดัก, การตัดสินใจที่ดูแปลก); header ไฟล์ไม่เกิน 1–2 บรรทัด; JSDoc เฉพาะ export ที่มีเงื่อนไขดูจาก signature ไม่ออก (throw อะไร, หน่วย)
   - คำอธิบายเชิงแนวคิด/บทเรียน (ภาษาไทย) ไปไว้ที่ **`docs/notes.md`** แทน — เพิ่มหัวข้อใหม่ที่นั่นเมื่อมีเรื่องใหม่
 
+## Frontend Architecture (ตกลงแล้ว)
+**Hybrid**: Server Component ทำ shell (layout, เมนู, หัวข้อ, skeleton) — ข้อมูลของผู้ใช้ดึงฝั่ง browser ด้วย **TanStack Query** + `apiFetch`
+- เหตุผล: refresh cookie มี `path=/api/auth` → ตอน render หน้าบน server ไม่ได้รับ และ Server Component ตั้ง cookie ไม่ได้ → refresh ได้เฉพาะฝั่ง browser (ไม่ย้าย refresh cookie เป็น `path=/` เพื่อให้ token อายุยาวโผล่น้อยที่สุด)
+- **ไม่ใช้ Server Actions (`'use server'`)** — mutation ทั้งหมดไป Express ผ่าน `apiFetch` (ไม่มี endpoint ซ้ำ)
+- `'use client'` ใส่ให้ลึกที่สุด (component ที่มี state/hook/event) ไม่ใส่ทั้ง page; `'use cache'` แทบไม่ใช้เพราะข้อมูลเป็นของแต่ละคน
+- cacheComponents: อ่าน `cookies()`/`headers()`/`searchParams` นอก `<Suspense>` = build error
+
+```
+frontend/src/
+├─ app/                  routing เท่านั้น (page/layout/loading/error บางที่สุด)
+│  ├─ layout.tsx · providers.tsx ('use client': QueryClientProvider, Toaster)
+│  ├─ (auth)/            login, register — layout การ์ดกลางจอ
+│  ├─ (app)/             หน้าที่ต้อง login — layout มี header/เมนูตาม role + AuthProvider
+│  │  ├─ my-events/ · manage/events/ · admin/products/
+│  ├─ 403/ · not-found.tsx
+├─ features/<feature>/   auth, events, products
+│  ├─ api.ts             function มี type เรียก apiFetch
+│  ├─ queries.ts         useQuery/useMutation + query keys + invalidate
+│  ├─ schemas.ts         Zod ของฟอร์ม (ตรงกับ backend)
+│  ├─ types.ts           DTO จาก backend
+│  └─ components/
+├─ components/ui/        shadcn (แก้ให้น้อยที่สุด) · components/layout/
+├─ lib/                  api.ts (apiFetch, ApiError, single-flight refresh), query-client.ts, format.ts, utils.ts
+└─ proxy.ts              redirect ตาม role แบบ optimistic (UX เท่านั้น backend เช็คจริง)
+```
+ชั้น: `page.tsx` → feature component → `queries.ts` → `api.ts` → `lib/api.ts` → rewrites → Express
+- component ห้าม `fetch` ตรง; `lib/api.ts` ไม่รู้จักฟีเจอร์
+- `apiFetch` เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ; 409 `REFRESH_CONFLICT` → ยิงซ้ำ
+- Dev tools: `.mcp.json` ที่ root มี `next-devtools-mcp` (pin version) → ต่อกับ `/_next/mcp` ของ `next dev` ใช้ `get_errors`, `get_logs`, `get_routes`, `compile_route`; ยังไม่ติดตั้ง Next skills (เอกสารที่มากับแพ็กเกจ + AGENTS.md พอ)
+
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
 - [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)
 - Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
