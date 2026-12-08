@@ -31,3 +31,8 @@ export const notFound = (message = 'Resource not found', code = 'NOT_FOUND') =>
 /** Conflicts with current state: not enough stock, invalid transition, changed by someone else. */
 export const conflict = (message: string, code = 'CONFLICT', details?: unknown) =>
   new AppError(409, code, message, details)
+
+export const tooManyRequests = (
+  message = 'Too many requests, please try again later',
+  code = 'TOO_MANY_REQUESTS',
+) => new AppError(429, code, message)

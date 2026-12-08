@@ -227,7 +227,29 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - `GET /auth/me` อ่านจาก DB (ชื่อ/email/role ล่าสุด); บัญชีถูกลบหลังออก token → 401
 - `req.user` ประกาศ type ใน `types/express.d.ts` (declaration merging เหมือน `req.validated`)
 
-## 13. Cookie
+## 13. Rate limit
+- กัน brute force / credential stuffing ที่ `/auth/login` และกันยิงจน server หนัก (argon2 กิน CPU/RAM ทุกครั้ง)
+- `express-rate-limit` นับต่อ IP — **ตัวกลางหลวมๆ ครอบทุก endpoint + ตัวเฉพาะที่เข้มกว่าซ้อนบน endpoint ที่เสี่ยง** (request ถูกนับในทุกตัวที่ผ่าน ตัวที่เข้มสุดบล็อกก่อน):
+  | endpoint | ขีดจำกัด | หมายเหตุ |
+  |---|---|---|
+  | ทุกอย่างใต้ `/api` | 300 / นาที | กันยิงรัว/scraping ทั่วไป; หลวมเพราะคนในออฟฟิศหลัง NAT ใช้ IP เดียวกัน; ยกเว้น `/health` (monitor ping บ่อย) |
+  | login | 10 / 15 นาที | `skipSuccessfulRequests` → นับเฉพาะที่ไม่สำเร็จ (คน login/logout บ่อยไม่โดน) |
+  | register | 5 / ชั่วโมง | นับทุกครั้ง กันสร้างบัญชีขยะ |
+  | refresh | 60 / 15 นาที | ปกติ refresh ไม่บ่อย |
+- limiter วาง**ก่อน** `validate` → request ที่ input ผิดก็ถูกนับ
+- ตัวกลางวาง**หลัง `cors`** ใน `app.ts`: ถ้าตอบ 429 ก่อน cors ใส่ header ให้ เบราว์เซอร์จะบล็อก response → FE เห็นแค่ network error ไม่รู้ว่าเป็น 429; และวาง**ก่อน `express.json`** → request ที่ถูกบล็อกไม่ต้องเสียเวลา parse body
+- ระบบจริงมักทำ rate limit กลางที่ชั้น infrastructure (Cloudflare, nginx, API gateway) ก่อนถึงแอป ซึ่งรับการยิงปริมาณมากได้ดีกว่า — โปรเจคนี้ deploy บน free tier ที่ไม่มีชั้นนั้นจึงทำในแอป
+- เกิน → 429 `TOO_MANY_REQUESTS` รูปแบบ error เดียวกับที่อื่น + header `RateLimit`, `RateLimit-Policy`, `Retry-After` (มาตรฐาน IETF draft-8)
+- ปิดตอน `NODE_ENV=test`
+- **`trust proxy`**: บน Render ผู้ใช้ต่อผ่าน proxy → Express เห็น IP ของ proxy สำหรับทุกคน (rate limit จะนับรวมทั้งโลก) → `trust proxy = 1` ให้เชื่อ `X-Forwarded-For` จาก proxy ที่อยู่ติดกัน 1 ชั้น แล้ว `req.ip` = IP จริง
+  - เปิดเฉพาะ production: ถ้าไม่มี proxy จริงแต่เปิดไว้ คนร้ายปลอม header `X-Forwarded-For` เปลี่ยน IP ทุก request แล้วข้าม rate limit ได้
+  - ใช้ `1` ไม่ใช้ `true` (`true` เชื่อทุกชั้นและใช้ IP ซ้ายสุดซึ่งปลอมได้); จำนวนชั้นขึ้นกับผู้ให้บริการ (เช่น Cloudflare + Render = 2) → ตรวจ `req.ip` ตอน deploy
+- ข้อจำกัด:
+  - store อยู่ใน memory → ใช้ได้กับ server ตัวเดียว; หลาย instance ต้องใช้ store กลาง (Redis) ไม่งั้นแต่ละตัวนับแยกกัน และ restart แล้วตัวนับหาย
+  - นับต่อ IP กันการเดารหัส**บัญชีเดียวจากหลาย IP** (botnet) ไม่ได้ → ระบบจริงนับต่อ email ร่วมด้วย หรือล็อกบัญชีชั่วคราว / ใช้ CAPTCHA
+  - ผู้ใช้หลายคนหลัง NAT เดียวกัน (ออฟฟิศ) ใช้โควตาร่วมกัน
+
+## 14. Cookie
 | option | ทำไม |
 |---|---|
 | `httpOnly: true` | JS ในเบราว์เซอร์อ่านไม่ได้ → XSS ขโมย token ไม่ได้ |

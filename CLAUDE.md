@@ -207,7 +207,8 @@ backend/src/
 - Enum: ใช้ enum ที่ Prisma generate (`UserRole.CUSTOMER`, `EventStatus.APPROVED`) import จาก `generated/prisma/client.js` — ห้ามพิมพ์สตริงเองหรือสร้าง enum ซ้ำ
 - User ใน response: ผ่าน `toUserDto` เสมอ; Prisma client ตั้ง global `omit: { user: { passwordHash: true } }` → query ไหนต้องใช้ hash (login) ให้ขอเองด้วย `omit: { passwordHash: false }`
 - Logging: ใช้ `req.log` ใน handler (มี request id) หรือ `logger` จาก `lib/logger.ts` — ห้ามใช้ `console.log` (ยกเว้น `config/env.ts` ที่รันก่อน logger)
-- Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
+- Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → `apiLimiter` (300/นาที/IP ใต้ `/api` ยกเว้น `/health`; ต้องอยู่หลัง cors) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
+- Rate limit เฉพาะ endpoint: สร้างใน `middlewares/rate-limit.ts` ด้วย `createLimiter` แล้ววางใน route **ก่อน** `validate()`
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format` ก่อน commit
 - import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
 - **Comment ในโค้ด: ภาษาอังกฤษ สั้น บอก "ทำไม" ไม่บอก "ทำอะไร"** — เก็บเฉพาะสิ่งที่ถ้าลบแล้วคนจะแก้ผิด (เหตุผลด้านความปลอดภัย, กับดัก, การตัดสินใจที่ดูแปลก); header ไฟล์ไม่เกิน 1–2 บรรทัด; JSDoc เฉพาะ export ที่มีเงื่อนไขดูจาก signature ไม่ออก (throw อะไร, หน่วย)

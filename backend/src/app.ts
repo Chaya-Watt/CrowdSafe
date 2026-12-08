@@ -6,6 +6,7 @@ import helmet from 'helmet'
 import { env } from './config/env.js'
 import { errorHandler } from './middlewares/error-handler.js'
 import { notFoundHandler } from './middlewares/not-found.js'
+import { apiLimiter } from './middlewares/rate-limit.js'
 import { requestLogger } from './middlewares/request-logger.js'
 import { apiRouter } from './routes.js'
 
@@ -27,6 +28,9 @@ app.use(
     credentials: true, // cookies cross-origin; requires an explicit origin, never '*'
   }),
 )
+// After cors, or the browser hides the 429 from the frontend (no CORS headers);
+// before body parsing, so blocked requests cost nothing.
+app.use('/api', apiLimiter)
 app.use(express.json({ limit: '100kb' }))
 app.use(cookieParser())
 

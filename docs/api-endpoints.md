@@ -20,6 +20,7 @@ Base URL: `/api` · Auth: JWT ใน httpOnly cookie · Validation: Zod ทุ�
 | 403 | login แล้วแต่ไม่มีสิทธิ์ |
 | 404 | ไม่เจอ **หรือไม่ใช่ของคุณ** (Customer ขอ Event ของคนอื่น → 404 ไม่บอกว่ามีอยู่จริง) |
 | 409 | ขัดกับสถานะปัจจุบัน: ของไม่พอ, เปลี่ยนสถานะไม่ได้, มีคนเปลี่ยนไปก่อนแล้ว, ลบสินค้าที่ยังถูกใช้ |
+| 429 | เรียกถี่เกินกำหนด (`TOO_MANY_REQUESTS`) — ดู header `Retry-After` (วินาที) |
 
 Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
@@ -34,6 +35,8 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 | POST | `/auth/refresh` | มี cookie `refresh_token` | rotate → cookie คู่ใหม่ + `{ data: user }`; ใช้ไม่ได้ → 401 `INVALID_REFRESH_TOKEN` (ลบ cookie); refresh ชนกับแท็บอื่น → 409 `REFRESH_CONFLICT` (ไม่แตะ cookie → ส่ง request เดิมซ้ำ) |
 | POST | `/auth/logout` | ทุกคน (ไม่ต้องมี access token ที่ใช้ได้) | revoke refresh token ของเครื่องนี้ + ล้าง cookie → 204 (idempotent) |
 | GET | `/auth/me` | login แล้ว | ข้อมูลผู้ใช้ปัจจุบันจาก DB `{ id, name, email, role }`; บัญชีถูกลบ → 401 |
+
+**Rate limit (ต่อ IP):** ทุก endpoint ใต้ `/api` (ยกเว้น `/health`) 300 ครั้ง / นาที และซ้อนด้วย login 10 ครั้งที่ไม่สำเร็จ / 15 นาที · register 5 ครั้ง / ชั่วโมง · refresh 60 ครั้ง / 15 นาที → เกิน = 429
 
 **401 จาก endpoint ที่ต้อง login** (middleware `auth`): `UNAUTHORIZED` = ไม่มี token, `TOKEN_EXPIRED` = หมดอายุ → FE เรียก `/auth/refresh` แล้วส่ง request เดิมซ้ำ, `INVALID_TOKEN` = token ไม่ถูกต้อง → ไปหน้า login
 
