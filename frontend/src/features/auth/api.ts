@@ -9,3 +9,12 @@ export async function login(input: LoginInput): Promise<User> {
   })
   return data
 }
+
+export async function getMe(): Promise<User> {
+  const { data } = await apiFetch<ApiResponse<User>>('/api/auth/me')
+  return data
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch<void>('/api/auth/logout', { method: 'POST' })
+}

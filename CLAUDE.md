@@ -145,7 +145,13 @@ Relationships: users 1:N events (ในฐานะลูกค้า), users 0.
 
 ## หน้าจอและ Route (Next.js)
 แยก route ตาม role แต่ใช้ component ร่วมกัน (`<EventTable>`, `<EventStatusBadge>`, `<EventDetail>`, `<EventActions>`, `<EventForm>`)
-- ป้องกันสิทธิ์ใน `proxy.ts` (ชื่อใหม่ของ `middleware.ts` ใน Next 16) ตาม prefix: `/my-events/*` = CUSTOMER, `/manage/*` = STAFF หรือ ADMIN, `/admin/*` = ADMIN (backend ต้องเช็คซ้ำเสมอ)
+- ป้องกันสิทธิ์ตาม prefix: `/my-events/*` = CUSTOMER, `/manage/*` = STAFF หรือ ADMIN, `/admin/*` = ADMIN — กฎอยู่ที่เดียวใน `features/auth/paths.ts` (`canAccess`, `homePathFor`, `isGuestOnlyPath`, `safeNextPath`) **เพื่อ UX เท่านั้น backend เช็คจริงเสมอ**
+  - `src/proxy.ts` (ชื่อใหม่ของ `middleware.ts`): decode (ไม่ verify) role จาก cookie `access_token` → redirect `/403`, `/` → หน้าหลัก, `/login` ตอน login อยู่ → หน้าหลัก; ไม่มี access cookie → ปล่อยผ่าน (มองไม่เห็น refresh cookie)
+  - `AuthGate` (client, ใน `(app)/layout.tsx` ครอบด้วย `<Suspense>`): `useMe()` → refresh ได้, role ไม่ตรง → `/403`; **render `{children}` เสมอ** (cacheComponents ต้อง render ทุก segment เพื่อตรวจ instant navigation — guard ที่ซ่อน children = error "dropped segment")
+  - **AuthGate เป็นที่เดียวที่ตัดสินว่าไปไหน**: `useMe` ได้ 401 → `redirectToLogin()` (`features/auth/session.ts`, full reload ไป `/login?next=...`); role ไม่ตรง → `/403`
+  - 401 จาก query/mutation อื่น → `QueryCache`/`MutationCache.onError` ใน `app/providers.tsx` แค่ **invalidate `authKeys.me`** ให้ AuthGate ตรวจ session ใหม่ (ข้าม 401 ของ `me` เอง ไม่งั้นวนลูป)
+  - หลัง login ไปที่ `safeNextPath(next)` (กัน open redirect: เช็คผลหลัง parse ด้วย `new URL`)
+  - logout / session หมดอายุใช้ `window.location` (full reload) ไม่ใช้ router เพื่อล้าง cache และหน้าที่ `<Activity>` เก็บไว้
 - หลัง login: Customer → `/my-events`, Staff/Admin → `/manage/events`
 - หน้ารายละเอียด Event: `<EventActions>` แสดงปุ่มตาม `allowedActions` ที่ backend ส่งมา (FE ไม่เขียนกฎซ้ำ)
 - `<EventForm>` ใช้ทั้งสร้างและแก้ไข (Customer เท่านั้น); Staff ปรับวันเตรียม/วันคืนผ่าน dialog ในหน้ารายละเอียด
@@ -252,6 +258,9 @@ frontend/src/
 - UI: **shadcn/ui** (CLI แพ็กเกจ `shadcn` — **ไม่ใช่ `shadcn-ui` ที่ deprecated**; ติดตั้ง component ด้วย `npx shadcn@4 add <name>`) ฐานเป็น **Base UI** (`@base-ui/react`, preset `base-nova`) ไม่ใช่ Radix; `cn` import จาก `@/lib/utils`
 - ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, อื่นๆ → `errors.root.server`); `<form noValidate>`
 - ข้อความบน UI เป็นภาษาอังกฤษ (ตรงกับ message จาก backend)
+- TanStack Query: `QueryClient` ตัวเดียวใน browser / ใหม่ทุก server render (`app/providers.tsx`); retry เฉพาะ network/5xx; query key อยู่ใน `features/*/queries.ts` (เช่น `authKeys.me`); ผู้ใช้ปัจจุบันใช้ `useMe()` เท่านั้น
+- Enum ฝั่ง FE: object `as const` + type คนละชื่อ เช่น `UserRole.CUSTOMER` (ค่า) / `Role` (type) ใน `features/auth/types.ts` — ไม่ใช้ TS `enum`
+- `useSearchParams`/`usePathname` ต้องอยู่ใน `<Suspense>` (cacheComponents); ถ้าใช้ค่าแค่ตอน event (เช่น `?next=` ตอน submit) อ่านจาก `window.location` แทนเพื่อไม่ให้หลุดจาก static shell
 - Dev tools: `.mcp.json` ที่ root มี `next-devtools-mcp` (pin version) → ต่อกับ `/_next/mcp` ของ `next dev` ใช้ `get_errors`, `get_logs`, `get_routes`, `compile_route`; ยังไม่ติดตั้ง Next skills (เอกสารที่มากับแพ็กเกจ + AGENTS.md พอ)
 
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)

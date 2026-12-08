@@ -349,3 +349,36 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
   - 429 อ่าน `Retry-After` บอกผู้ใช้ว่ารอกี่นาที
 - `autoComplete="email"` / `"current-password"`: ให้ password manager เติมได้ถูกช่อง (อย่าใส่ `off` ในหน้า login)
 - login สำเร็จ → `router.replace` (ไม่ใช่ `push`) เพื่อไม่ให้กด Back แล้วกลับมาหน้า login
+
+## 24. ป้องกันหน้าตาม role (proxy + AuthGate)
+- กฎสิทธิ์อยู่ที่เดียว `features/auth/paths.ts` ใช้ทั้งใน proxy (server) และ AuthGate (client) — ทั้งสองเป็น **UX เท่านั้น** ความปลอดภัยจริงคือ `auth` + `requireRole` ใน Express
+- **`proxy.ts`** (Next 16 เปลี่ยนชื่อจาก `middleware.ts`): รันบน server ก่อน render ทุกหน้า → redirect ได้ทันทีโดยไม่เห็นหน้าแวบ
+  - **decode ไม่ verify** JWT: FE ไม่มี secret (และไม่ควรมี); token ปลอมเห็นได้แค่โครงหน้า ทุก API ยังถูก backend ปฏิเสธ (`INVALID_TOKEN`)
+  - มองไม่เห็น refresh cookie (path `/api/auth` + matcher ไม่รวม `/api`) → ไม่มี access cookie ก็ปล่อยผ่านให้ client ตัดสิน
+- **`AuthGate`** (client): `useMe()` เรียก `/me` ผ่าน `apiFetch` จึง refresh ได้ → role ไม่ตรง → `/403`; render ใหม่ทุกครั้งที่ `pathname` เปลี่ยน → เช็คทุกการเปลี่ยนหน้า
+  - แยกเป็น component ไม่เขียนใน `layout.tsx`: logic ต้องเป็น client (hooks) แต่ layout ควรเป็น server, และ `usePathname` ต้องมี `<Suspense>` ครอบจาก layout
+  - เอกสาร Next เตือนว่าการเช็คใน layout ฝั่ง server ไม่รันใหม่ตอนเปลี่ยนหน้า (Partial Rendering)
+- **render `{children}` เสมอ**: cacheComponents (Next 16.3+) ตรวจ "instant navigation" ทุก segment ถ้า guard ซ่อน `{children}` ระหว่างรอ `/me` → error "segment was dropped from rendering"; ปลอดภัยเพราะข้อมูลทุกอย่างมาจาก API ที่เช็คสิทธิ์อยู่แล้ว
+- แบ่งหน้าที่เรื่อง session ให้อ่านตามได้:
+  | ส่วน | หน้าที่ |
+  |---|---|
+  | `apiFetch` | access token หมดอายุ → refresh แล้วยิงซ้ำ (ผู้ใช้ไม่เห็นอะไร) |
+  | QueryClient (`providers.tsx`) | 401 จาก request อื่น (refresh ไม่สำเร็จแล้ว) → invalidate `me` ให้ตรวจ session ใหม่ |
+  | `AuthGate` | **ที่เดียวที่ตัดสินว่าไปไหน**: `me` ได้ 401 → `/login?next=`; role ไม่ตรง → `/403`; error อื่น (เน็ตหลุด/5xx) → แถบ error + Try again |
+  - ทำไม QueryClient ต้องแจ้ง: เปิดหน้าค้างไว้จน refresh token หมดอายุ → `GET /api/events` ได้ 401 แต่ `useMe` ยังมีข้อมูลเก่าใน cache จึงไม่รู้ตัว
+  - ข้าม 401 ที่มาจาก query `me` เอง: invalidate `me` → โหลดใหม่ → 401 → invalidate อีก = วนไม่จบ
+- logout และ session หมดอายุใช้ **full reload** (`window.location`) เพื่อล้าง cache และหน้าที่ `<Activity>` ซ่อนไว้ใน memory
+- backend ล่ม: ไม่มีปุ่ม logout ให้กดเพราะ logout ต้องเรียก backend และ cookie เป็น `httpOnly` (JS ลบเองไม่ได้) → ทางเดียวคือ Try again
+
+## 25. Open redirect (`safeNextPath`)
+- `/login?next=...` ถ้าเชื่อค่า `next` ตรงๆ คนร้ายส่งลิงก์ `/login?next=//evil.com` → login ที่เว็บจริงแล้วถูกพาไปเว็บปลอม (phishing)
+- `startsWith('/')` ไม่พอ: `//evil.com` (protocol-relative) และ `/\evil.com` (browser ถือ `\` เป็น `/`) ขึ้นต้นด้วย `/` ทั้งคู่
+- วิธี: parse ด้วย `new URL(next, 'http://internal.invalid')` แล้ว**เช็คผลลัพธ์**: origin ต้องเท่ากับ base **และ** pathname ห้ามขึ้นต้นด้วย `//` (เพราะ `/..//evil.com` normalize แล้วได้ path `//evil.com`) — เจอจากการทดสอบจริง
+  - `.invalid` เป็น TLD ที่สงวนไว้ (RFC 6761) ไม่มีวันมีจริง ใช้แค่ตอน parse ไม่มี request ไปไหน
+- เพิ่มชั้น: path ต้อง `canAccess` กับ role และไม่ใช่หน้า guest (`/login`) ไม่งั้นไปหน้าหลัก
+
+## 26. Enum ฝั่ง FE: object `as const` แทน TS `enum`
+- ต้องมี**ค่าตอนรัน** (type หายหลัง compile) เพื่อใช้ใน `z.enum(UserRole)` และเทียบค่า
+- `enum` ของ TS: string enum เป็น nominal type → `'CUSTOMER'` จาก JSON/URL ใช้แทนไม่ได้ต้อง cast และไม่ใช่ erasable syntax (Node type stripping / `erasableSyntaxOnly` รันไม่ได้)
+- Prisma 7 ก็ generate แบบ object `as const` (`backend/src/generated/prisma/enums.ts`)
+- โปรเจคนี้ตั้งชื่อค่ากับ type ต่างกัน: `UserRole` (ค่า) / `Role` (type)
