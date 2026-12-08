@@ -55,8 +55,27 @@ model User {
   events         Event[]              @relation("EventCustomer")
   assignedEvents Event[]              @relation("EventAssignedStaff")
   statusChanges  EventStatusHistory[]
+  refreshTokens  RefreshToken[]
 
   @@map("users")
+}
+
+/// refresh token แต่ละตัว (1 แถว = 1 token; login หลายเครื่อง = หลายแถว)
+/// เก็บแค่ hash — ตัว token จริงอยู่ใน httpOnly cookie ของผู้ใช้เท่านั้น
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// SHA-256 (hex) ของ token — สุ่ม 256 bit จึงไม่ต้องใช้ hash แบบช้า และค้นด้วย = ได้
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// null = ยังใช้ได้; มีค่า = ถูกใช้ refresh ไปแล้ว (rotation) หรือ logout
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
 }
 
 model Event {

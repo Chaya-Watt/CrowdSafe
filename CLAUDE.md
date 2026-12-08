@@ -118,6 +118,8 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - **event_product_items** (junction table Event ↔ Product แบบ N:M): id, event_id (FK), product_id (FK), quantity, product_name (snapshot), unit_price (snapshot), created_at
   - unique (event_id, product_id) กันสินค้าซ้ำในงานเดียว; index product_id
 - **event_status_histories**: id, event_id (FK), from_status (null = ตอนสร้าง), to_status, changed_by_id (FK → users, null = SYSTEM/cron), note, created_at; index event_id
+- **refresh_tokens**: id, user_id (FK → users, Cascade), token_hash char(64) unique (SHA-256 ของ token — ไม่เก็บ token จริง), expires_at, revoked_at (null = ยังใช้ได้), created_at; index user_id
+  - 1 แถว = 1 token; login หลายเครื่อง = หลายแถว; **ไม่มี family_id** (ตัดสินใจแล้ว): ถ้าพบ token ที่ revoke แล้วถูกใช้ซ้ำ → revoke ทุก token ของ user นั้น (login ใหม่ทุกเครื่อง)
 
 Relationships: users 1:N events (ในฐานะลูกค้า), users 0..1:N events (ในฐานะคนรับผิดชอบ — Prisma ต้องตั้งชื่อ relation "EventCustomer" / "EventAssignedStaff"), events 1:N event_product_items, products 1:N event_product_items, events 1:N event_status_histories, users 0..1:N event_status_histories
 

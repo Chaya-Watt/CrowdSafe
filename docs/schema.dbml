@@ -31,6 +31,19 @@ Table users {
   updated_at timestamptz [not null, default: `now()`]
 }
 
+Table refresh_tokens {
+  id uuid [pk, default: `uuidv7()`]
+  user_id uuid [not null, ref:> users.id]
+  token_hash char(64) [not null, unique, note: 'SHA-256 (hex) ของ refresh token — ไม่เก็บ token จริง']
+  expires_at timestamptz [not null]
+  revoked_at timestamptz [note: 'null = ยังใช้ได้; มีค่า = ถูกใช้ไปแล้ว (rotation) หรือ logout']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    user_id
+  }
+}
+
 Table events {
   id uuid [pk, default: `uuidv7()`]
   customer_id uuid [not null, ref:> users.id]
