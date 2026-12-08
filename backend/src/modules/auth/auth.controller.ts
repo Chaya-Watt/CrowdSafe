@@ -35,3 +35,11 @@ export const refresh: RequestHandler = async (req, res) => {
     throw err
   }
 }
+
+// POST /api/auth/logout
+export const logout: RequestHandler = async (req, res) => {
+  const refreshToken = getRefreshTokenCookie(req)
+  await authService.logout(refreshToken)
+  clearAuthCookies(res)
+  res.status(204).end()
+}

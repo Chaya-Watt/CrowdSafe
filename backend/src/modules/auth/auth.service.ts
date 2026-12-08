@@ -98,6 +98,15 @@ export const refresh = async (token: string | undefined) => {
   })
 }
 
+/** Revokes the presented refresh token. Idempotent: a missing, unknown or already-revoked token is ignored. */
+export const logout = async (token: string | undefined) => {
+  if (!token) return
+  await prisma.refreshToken.updateMany({
+    where: { tokenHash: hashRefreshToken(token), revokedAt: null },
+    data: { revokedAt: new Date() },
+  })
+}
+
 export const revokeAllUserTokens = (userId: string, db: Db = prisma) =>
   db.refreshToken.updateMany({
     where: { userId, revokedAt: null },
