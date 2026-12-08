@@ -249,6 +249,9 @@ frontend/src/
 - component ห้าม `fetch` ตรง; `lib/api.ts` ไม่รู้จักฟีเจอร์
 - `apiFetch` (`lib/api.ts`, ใช้ `fetch` ไม่ใช้ axios/ky, `import 'client-only'`) เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `UNAUTHORIZED` (browser ลบ access cookie ที่หมดอายุไปแล้ว) หรือ `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ 1 ครั้ง; refresh ได้ 409 `REFRESH_CONFLICT` → ถือว่าสำเร็จแล้วยิงซ้ำ; refresh ไม่ได้ → throw 401 (ให้ผู้เรียกพาไป login)
   - คืน body ทั้งก้อน (`ApiResponse<T>` = `{ data }`, `PaginatedResponse<T>` = `{ data, meta }`) → `features/*/api.ts` แกะเอง; error ทุกแบบเป็น `ApiError` (`status`, `code`, `details`, `retryAfter`; status 0 = network error)
+- UI: **shadcn/ui** (CLI แพ็กเกจ `shadcn` — **ไม่ใช่ `shadcn-ui` ที่ deprecated**; ติดตั้ง component ด้วย `npx shadcn@4 add <name>`) ฐานเป็น **Base UI** (`@base-ui/react`, preset `base-nova`) ไม่ใช่ Radix; `cn` import จาก `@/lib/utils`
+- ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, อื่นๆ → `errors.root.server`); `<form noValidate>`
+- ข้อความบน UI เป็นภาษาอังกฤษ (ตรงกับ message จาก backend)
 - Dev tools: `.mcp.json` ที่ root มี `next-devtools-mcp` (pin version) → ต่อกับ `/_next/mcp` ของ `next dev` ใช้ `get_errors`, `get_logs`, `get_routes`, `compile_route`; ยังไม่ติดตั้ง Next skills (เอกสารที่มากับแพ็กเกจ + AGENTS.md พอ)
 
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)

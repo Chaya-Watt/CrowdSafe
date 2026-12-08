@@ -325,3 +325,27 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - เอกสารตรงรุ่นอยู่ใน `frontend/node_modules/next/dist/docs/` (ค้นด้วย `llms.txt`); `AGENTS.md` ถูก `next dev` สร้าง/อัปเดตเอง
 - `next dev` มี MCP endpoint `/_next/mcp` → ต่อผ่าน `next-devtools-mcp` (ใน `.mcp.json`) ให้ agent อ่าน error ของ browser, log, route และ compile route ได้เอง
 - Next skills (`next-dev-loop`, `next-performance` ฯลฯ) เหมาะกับงานเป็นขั้นตอน; งานวิจัยของ Vercel พบว่าเอกสารที่มากับแพ็กเกจให้ผลดีกว่า skill สำหรับความรู้ทั่วไป
+
+## 22. shadcn/ui
+- ไม่ใช่ library ที่ import จาก `node_modules`: CLI **copy โค้ด component มาไว้ที่ `src/components/ui/`** → เราเป็นเจ้าของโค้ด แก้ได้ทุกบรรทัด
+- แพ็กเกจ npm ชื่อ `shadcn-ui` คือ CLI ชื่อเก่าที่ deprecated แล้ว ตัวปัจจุบันชื่อ `shadcn`
+- dependency ที่ได้มาคือสิ่งที่โค้ดที่ copy มา import ใช้:
+  | แพ็กเกจ | หน้าที่ |
+  |---|---|
+  | `@base-ui/react` | พฤติกรรมของ component (keyboard, focus, ARIA) ไม่มีสไตล์ — ทีมเดียวกับที่สร้าง Radix; shadcn 4 ใช้เป็นค่าเริ่มต้นแทน Radix |
+  | `class-variance-authority` (cva) | แปลง prop (`variant`, `size`) เป็นชุด class แบบ type-safe |
+  | `cn` | รวม class + ตัด class Tailwind ที่ชนกัน (แทน `clsx` + `tailwind-merge`) |
+  | `lucide-react`, `tw-animate-css`, `shadcn` | ไอคอน, animation, ไฟล์ `shadcn/tailwind.css` |
+- ทำไมต้องมี `cn`: CSS ตัดสินว่า class ไหนชนะจาก**ลำดับใน stylesheet** ไม่ใช่ลำดับใน `className` → `"px-2.5 px-6"` อาจได้ 2.5 ก็ได้ → `cn` ลบตัวที่ถูกทับทิ้ง ทำให้ `className` ที่ผู้เรียกส่งมาชนะเสมอ
+- `Input` = ช่องกรอกอย่างเดียว; `Field` = กรอบของ 1 ข้อในฟอร์ม (label + control + description + error) ใช้กับ control ชนิดไหนก็ได้
+
+## 23. ฟอร์ม (React Hook Form + Zod)
+- `zodResolver(schema)`: validate ฝั่ง client ก่อนส่ง (UX) — backend validate ซ้ำเสมอ (ความปลอดภัย); schema ฝั่ง FE เขียนให้ตรงกับ backend (trim/lowercase email ก่อนเช็ค)
+- `<Controller>` ส่ง `field` (value, onChange, ref) กับ `fieldState` (invalid, error) ให้ → ใส่ `data-invalid` ที่ `Field`, `aria-invalid` ที่ `Input` (screen reader รู้ว่าช่องนี้ผิด), ข้อความใน `FieldError` (`role="alert"`)
+- `<form noValidate>`: ปิด popup validation ของ browser (เช่น `type="email"`) ให้ Zod แสดงข้อความแบบเดียวกันทุกช่อง
+- error จาก server (`setServerErrors`):
+  - 400 `VALIDATION_ERROR` → `details.fieldErrors` (`z.flattenError`) ไปแสดงใต้ช่องที่ชื่อตรงกัน
+  - อื่นๆ (401 รหัสผิด, 429, 500, network) → `errors.root.server` แสดงเหนือปุ่ม; RHF ล้าง root error เองเมื่อ submit ครั้งถัดไป
+  - 429 อ่าน `Retry-After` บอกผู้ใช้ว่ารอกี่นาที
+- `autoComplete="email"` / `"current-password"`: ให้ password manager เติมได้ถูกช่อง (อย่าใส่ `off` ในหน้า login)
+- login สำเร็จ → `router.replace` (ไม่ใช่ `push`) เพื่อไม่ให้กด Back แล้วกลับมาหน้า login
