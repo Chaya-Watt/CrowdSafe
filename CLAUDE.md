@@ -170,7 +170,7 @@ Monorepo:
 ```
 /frontend   # Next.js
 /backend    # Express + Prisma
-/docs       # schema.dbml (ใช้ดู diagram / ใส่ README), api-endpoints.md
+/docs       # schema.dbml (ใช้ดู diagram / ใส่ README), api-endpoints.md, notes.md (เหตุผลเบื้องหลังโค้ด)
 docker-compose.yml
 CLAUDE.md
 ```
@@ -209,6 +209,8 @@ backend/src/
 - Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format` ก่อน commit
 - import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
+- **Comment ในโค้ด: ภาษาอังกฤษ สั้น บอก "ทำไม" ไม่บอก "ทำอะไร"** — เก็บเฉพาะสิ่งที่ถ้าลบแล้วคนจะแก้ผิด (เหตุผลด้านความปลอดภัย, กับดัก, การตัดสินใจที่ดูแปลก); header ไฟล์ไม่เกิน 1–2 บรรทัด; JSDoc เฉพาะ export ที่มีเงื่อนไขดูจาก signature ไม่ออก (throw อะไร, หน่วย)
+  - คำอธิบายเชิงแนวคิด/บทเรียน (ภาษาไทย) ไปไว้ที่ **`docs/notes.md`** แทน — เพิ่มหัวข้อใหม่ที่นั่นเมื่อมีเรื่องใหม่
 
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
 - [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)

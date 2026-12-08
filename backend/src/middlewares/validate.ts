@@ -1,17 +1,9 @@
-// ตรวจ input ของ request ด้วย Zod ก่อนถึง controller
+// Validates params/query/body with Zod before the controller runs and stores the parsed values
+// on req.validated. Controllers read them with getValidated(req, schema) — never the raw
+// req.body/req.query, which are untransformed (and req.query is read-only in Express 5).
 //
-// ใช้คู่กัน 2 ที่ (schema ชุดเดียว → type ตรงกันเสมอ):
-//   // modules/x/x.schemas.ts
-//   export const createX = { body: z.object({ name: z.string() }) }
-//   // x.routes.ts
 //   router.post('/', validate(createX), controller.create)
-//   // x.controller.ts
-//   const { body } = getValidated(req, createX)   // body: { name: string } (มี type ครบ)
-//
-// ทำไมไม่ใช้ req.body / req.query ตรงๆ ใน controller:
-// - เป็นข้อมูลดิบ (type any) ยังไม่ผ่านการแปลง เช่น email ยังไม่ trim/lowercase, ?page=2 ยังเป็น "2"
-// - Express 5 ทำ req.query เป็น getter (เขียนทับไม่ได้)
-// → เก็บค่าที่ตรวจและแปลงแล้วของทั้ง 3 ส่วนไว้ที่ req.validated ที่เดียว (type ประกาศใน types/express.d.ts)
+//   const { body } = getValidated(req, createX)
 import type { Request, RequestHandler } from 'express'
 import { z } from 'zod'
 import { AppError } from '../errors/app-error.js'
@@ -22,7 +14,6 @@ export type RequestSchemas = {
   query?: z.ZodType
 }
 
-/** type ของค่าที่ผ่านการตรวจแล้ว ตาม schema ที่ส่งเข้ามา */
 export type Validated<S extends RequestSchemas> = {
   [K in keyof S]: S[K] extends z.ZodType ? z.output<S[K]> : never
 }
@@ -40,7 +31,6 @@ export const validate =
 
       const result = schema.safeParse(req[part])
       if (!result.success) {
-        // บอกว่าผิดที่ส่วนไหน (body/params/query) และช่องไหน
         throw new AppError(
           400,
           'VALIDATION_ERROR',
@@ -55,10 +45,10 @@ export const validate =
     next()
   }
 
-/** ดึงค่าที่ validate แล้ว (ส่ง schema ชุดเดียวกับที่ใช้ใน route เพื่อให้ได้ type ที่ถูก) */
+/** Pass the same schema used in the route to get the right types. */
 export const getValidated = <S extends RequestSchemas>(req: Request, _schemas: S): Validated<S> => {
   if (!req.validated) {
-    // ลืมใส่ validate(schema) ใน route → เป็นบั๊กของเรา ให้พังเสียงดังแทนที่จะได้ undefined เงียบๆ
+    // A missing validate() in the route is our bug: fail loudly instead of returning undefined.
     throw new Error('getValidated() called without validate() middleware on this route')
   }
   return req.validated as Validated<S>

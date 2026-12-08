@@ -1,4 +1,3 @@
-// Business logic ของ auth — ไม่รู้จัก req/res (เรียกจากที่ไหนก็ได้ เช่น seed, test)
 import { env } from '../../config/env.js'
 import { conflict, unauthorized } from '../../errors/app-error.js'
 import { Prisma, UserRole } from '../../generated/prisma/client.js'
@@ -15,14 +14,14 @@ export const register = async (input: RegisterInput) => {
   const passwordHash = await hashPassword(input.password)
 
   try {
-    // ไม่เช็ค "มี email นี้หรือยัง" ก่อน create เพราะ 2 request พร้อมกันอาจผ่านการเช็คทั้งคู่ (race condition)
-    // ให้ unique constraint ใน DB เป็นตัวตัดสินแทน → ถูกต้องเสมอแม้กดพร้อมกัน
+    // No "email exists?" check first: two concurrent requests could both pass it.
+    // The unique constraint decides instead.
     return await prisma.user.create({
       data: {
         email: input.email,
         name: input.name,
         passwordHash,
-        role: UserRole.CUSTOMER, // สมัครเองได้แค่ Customer เสมอ (ไม่รับ role จาก client)
+        role: UserRole.CUSTOMER,
       },
     })
   } catch (err) {
@@ -34,27 +33,22 @@ export const register = async (input: RegisterInput) => {
 }
 
 export const login = async (input: LoginInput) => {
-  // ปกติ passwordHash ถูกซ่อนด้วย global omit (lib/prisma.ts) → ที่นี่ที่เดียวที่ขอมันออกมา
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     omit: { passwordHash: false },
   })
 
-  // verify เสมอแม้ไม่พบ user (ใช้ hash หลอก) → เวลาตอบเท่ากันทุกกรณี
   const valid = await verifyPasswordOrDummy(user?.passwordHash, input.password)
 
-  // ข้อความเดียวกันทั้ง "ไม่พบ email" และ "รหัสผิด" → เดาไม่ได้ว่า email ไหนสมัครไว้ (กัน user enumeration)
+  // Same response for unknown email and wrong password, to prevent user enumeration.
   if (!user || !valid) throw unauthorized('Invalid email or password', 'INVALID_CREDENTIALS')
 
-  const { passwordHash: _passwordHash, ...safeUser } = user // ไม่ส่ง hash ออกจาก service
+  const { passwordHash: _passwordHash, ...safeUser } = user
   const tokens = await issueTokens(safeUser)
   return { user: safeUser, ...tokens }
 }
 
-/**
- * ออก token คู่ใหม่: access (JWT อายุสั้น) + refresh (สุ่ม เก็บ hash ใน DB)
- * ใช้ทั้งตอน login และ refresh
- */
+/** Issues a new access token and a new refresh token (stored as a hash). Used by login and refresh. */
 export const issueTokens = async (user: Pick<User, 'id' | 'role'>): Promise<AuthTokens> => {
   const accessToken = await signAccessToken({ userId: user.id, role: user.role })
 
@@ -63,7 +57,7 @@ export const issueTokens = async (user: Pick<User, 'id' | 'role'>): Promise<Auth
     data: {
       userId: user.id,
       tokenHash,
-      expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL * 1000), // TTL เป็นวินาที → Date ใช้ ms
+      expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL * 1000),
     },
   })
 

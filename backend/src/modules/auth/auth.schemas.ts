@@ -1,11 +1,9 @@
-// Zod schema ของ endpoint ใน auth — ใช้ทั้งใน route (validate) และ controller (getValidated)
 import { z } from 'zod'
 
-// ตัดช่องว่าง + แปลงเป็นตัวเล็กก่อน แล้วค่อยตรวจรูปแบบ (z.email().trim() จะตรวจก่อนตัด → ปฏิเสธ "  a@b.com ")
-// ตัวเล็กเสมอ → Alice@x.com กับ alice@x.com เป็นบัญชีเดียวกัน
+// Trim and lowercase before validating; z.email().trim() would validate first and reject " a@b.com".
 const email = z.string().trim().toLowerCase().pipe(z.email().max(255))
 
-// จำกัดความยาวสูงสุดด้วย: กันส่งรหัสยาวมากๆ มาให้ server hash จนเปลือง CPU/RAM
+// max() caps the work argon2 has to do for absurdly long inputs.
 const password = z.string().min(8, 'Password must be at least 8 characters').max(128)
 
 export const registerSchema = {
@@ -13,15 +11,14 @@ export const registerSchema = {
     email,
     name: z.string().trim().min(1).max(100),
     password,
-    // ไม่รับ role จาก body เลย: สมัครเองได้แค่ CUSTOMER (กันคนส่ง role: "ADMIN" มาเอง)
+    // No role field: self-registration is always CUSTOMER (unknown keys are stripped).
   }),
 }
 
 export const loginSchema = {
   body: z.object({
     email,
-    // ไม่บังคับ min(8) ตอน login: ถ้าวันหน้าเพิ่มกฎรหัสผ่าน บัญชีเก่ายังต้อง login ได้
-    // (ยังคง max ไว้ กันส่งรหัสยาวมากๆ มาให้ verify)
+    // No min(8) here: existing accounts must still log in if the password policy gets stricter.
     password: z.string().min(1, 'Password is required').max(128),
   }),
 }

@@ -1,12 +1,10 @@
-// อ่านและตรวจ environment variables ครั้งเดียวตอนเริ่มแอป
-// ถ้าค่าไหนขาดหรือผิดรูปแบบ → แอป crash ทันทีพร้อมบอกว่าผิดตรงไหน (fail fast)
-// ดีกว่าไปเจอ undefined กลางทางตอนมี request เข้ามา
+// Validates environment variables once at startup and fails fast if any are missing or invalid.
 import { z } from 'zod'
 
 const UNIT_SECONDS = { m: 60, h: 60 * 60, d: 24 * 60 * 60 } as const
 
-// รับ "15m" / "12h" / "7d" แล้วแปลงเป็นจำนวนวินาที (ใช้ได้ทั้ง exp ของ JWT, maxAge ของ cookie, expiresAt ใน DB)
-// prefault = ถ้าไม่ได้ตั้งค่า ให้ใช้ค่าเริ่มต้นแล้ว "ผ่านการแปลงด้วย" (default เฉยๆ ของ Zod 4 จะข้ามการแปลง)
+// "15m" | "12h" | "7d" → seconds.
+// prefault (not default) so the fallback also goes through the transform.
 const duration = (fallback: `${number}${keyof typeof UNIT_SECONDS}`) =>
   z
     .string()
@@ -22,9 +20,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET ต้องยาวอย่างน้อย 32 ตัวอักษร'),
-  // หน่วยเป็นวินาทีหลังแปลง — access อายุสั้น (หลุดไปก็ใช้ได้ไม่นาน), refresh อายุยาว (เก็บใน DB ยกเลิกได้)
-  ACCESS_TOKEN_TTL: duration('15m'),
-  REFRESH_TOKEN_TTL: duration('7d'),
+  ACCESS_TOKEN_TTL: duration('15m'), // seconds
+  REFRESH_TOKEN_TTL: duration('7d'), // seconds
   CORS_ORIGIN: z.url(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 })

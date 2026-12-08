@@ -3,8 +3,7 @@ import { prisma } from '../../lib/prisma.js'
 
 export const healthRouter = Router()
 
-// ใช้เช็คว่า server และ DB ทำงานอยู่ (เช่น ให้ Render/Railway ping ตอน deploy)
-// DB ล่ม → ตอบ 503 Service Unavailable เพื่อให้ระบบ monitor รู้ว่าแอปยังไม่พร้อม
+// 503 when the DB is down, so the host's health check knows the app isn't ready.
 healthRouter.get('/', async (req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`

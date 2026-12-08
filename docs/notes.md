@@ -1,0 +1,193 @@
+# Backend Notes — เหตุผลเบื้องหลังโค้ด
+
+โน้ตอธิบาย "ทำไม" ของการตัดสินใจในโค้ด backend (ย้ายมาจาก comment ในโค้ด) ใช้ทบทวนและเตรียมตอบคำถามสัมภาษณ์
+comment ในโค้ดเก็บไว้แค่สิ่งที่ถ้าลบแล้วคนจะแก้ผิด ส่วนคำอธิบายเชิงแนวคิดอยู่ที่นี่
+
+---
+
+## 1. โครงสร้างแอป Express
+
+### แยก `app.ts` กับ `server.ts`
+- `app.ts` สร้างและตั้งค่า Express app อย่างเดียว ไม่เปิด port
+- `server.ts` เป็นจุดเริ่มโปรแกรม: `listen`, graceful shutdown (และ cron ในอนาคต)
+- ประโยชน์: test (supertest) import `app` ไปเรียกได้ตรงๆ โดยไม่ต้องเปิด port จริง
+
+### ลำดับ global middleware (ลำดับมีผล)
+1. `requestLogger` แรกสุด → ทุก request มี request id และถูก log แม้ middleware ถัดไปจะ error
+2. `helmet()` → ตั้ง security headers (เช่น `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `X-Frame-Options`) กัน clickjacking, MIME sniffing ฯลฯ
+3. `cors({ origin, credentials: true })` → อนุญาตเฉพาะ frontend ของเรา; `credentials: true` ให้เบราว์เซอร์ส่ง/รับ cookie ข้าม origin ได้ ซึ่ง**บังคับให้ระบุ origin ตรงๆ ห้ามใช้ `*`**
+4. `express.json({ limit: '100kb' })` → จำกัดขนาด body กัน request ใหญ่ผิดปกติ (ใหญ่เกิน → 413)
+5. `cookieParser()` → อ่าน cookie เป็น `req.cookies`
+6. routes ใต้ `/api`
+7. `notFoundHandler` ต้องอยู่**หลัง route ทั้งหมด** (มาถึงตรงนี้ = ไม่มี route ไหนรับ)
+8. `errorHandler` ต้องอยู่**ท้ายสุด**
+
+### อื่นๆ
+- `app.disable('x-powered-by')` → ไม่บอกโลกภายนอกว่าใช้ Express (ลดข้อมูลให้คนโจมตี)
+- `trust proxy = 1` (เฉพาะ production): Render/Railway มี proxy อยู่หน้าแอป (HTTPS จบที่ proxy) → เชื่อ header `X-Forwarded-*` 1 ชั้น ทำให้ Express รู้ IP จริงของ client (ใช้กับ rate limit) และรู้ว่าเป็น HTTPS (ใช้กับ secure cookie)
+- `routes.ts` รวม router ทุก module ไว้ที่เดียว เพิ่มฟีเจอร์ใหม่ = เพิ่ม 1 บรรทัด
+
+### Graceful shutdown
+- Render/Docker ส่ง `SIGTERM` ตอน deploy ใหม่, Ctrl+C ส่ง `SIGINT`
+- ขั้นตอน: (1) `server.close()` หยุดรับ request ใหม่แต่รอ request ที่ค้างอยู่ให้เสร็จ (2) `prisma.$disconnect()` ปิด connection pool (3) ออก
+- ถ้าค้างเกิน 10 วินาที → บังคับออก; timer ใช้ `.unref()` เพื่อไม่ให้ตัว timer เองทำให้ process ค้างรอ
+
+### Health check
+- `GET /api/health` รัน `SELECT 1` เช็คว่า DB ต่อได้ ให้ระบบ deploy/monitor ping
+- DB ล่ม → ตอบ **503 Service Unavailable** (ไม่ใช่ 200) ระบบ monitor จะรู้ว่าแอปยังไม่พร้อม
+- ไม่ log request ของ health เพราะถูก ping บ่อย จะทำให้ log รก
+
+---
+
+## 2. Config (`config/env.ts`)
+- อ่านและตรวจ env ด้วย Zod **ครั้งเดียวตอนเริ่มแอป** — ค่าไหนขาดหรือผิดรูปแบบ แอป crash ทันทีพร้อมบอกว่าผิดตรงไหน (**fail fast**) ดีกว่าไปเจอ `undefined` กลางทางตอนมี request
+- ห้ามใช้ `process.env` ที่อื่น (ได้ type ที่ถูก และไม่ต้องใช้ `!`)
+- TTL ของ token รับเป็น duration string (`15m`, `12h`, `7d`) แล้ว Zod แปลงเป็น**วินาที** (type เป็น `number`)
+  - `.prefault()` แทน `.default()`: ใน Zod 4 `default` คืนค่าเริ่มต้นโดย**ข้าม** transform แต่ `prefault` ส่งค่าเริ่มต้นเข้าไป parse/transform ด้วย
+  - ระวังหน่วย: JWT `exp` ใช้วินาที แต่ `res.cookie({ maxAge })` และ `Date.now()` ใช้ **ms** → ต้อง `× 1000`
+
+---
+
+## 3. Error handling
+- `AppError(status, code, message, details?)` = error ที่ตั้งใจ throw (ไม่พบ, ไม่มีสิทธิ์, ของไม่พอ) พร้อม helper `badRequest/unauthorized/forbidden/notFound/conflict`
+- Error handler กลางแปลงทุกอย่างเป็น `{ error: { code, message, details? } }`:
+  | error | ผล |
+  |---|---|
+  | `AppError` | status ของมัน |
+  | `ZodError` | 400 `VALIDATION_ERROR` + ช่องที่ผิด |
+  | Prisma `P2002` (ชน unique) | 409 `DUPLICATE` |
+  | Prisma `P2025` (update/delete แถวที่ไม่มี) | 404 |
+  | error 4xx จาก body-parser | ส่งต่อ (JSON พัง → 400 `INVALID_JSON`, ใหญ่เกิน → 413) |
+  | อื่นๆ | log พร้อม request id แล้วตอบ 500 `INTERNAL_ERROR` **ไม่เผยรายละเอียด** |
+- ไม่ส่ง `err.meta` ของ Prisma เพราะมีชื่อตาราง/constraint ภายใน
+- **Express 5** ส่ง error จาก async handler (throw / Promise reject) ไปที่ error handler เอง ไม่ต้อง try/catch ทุก route
+- 404 vs 403 เมื่อไม่ใช่ของตัวเอง: ตอบ 404 เพื่อไม่บอกว่าข้อมูลนั้นมีอยู่จริง (กัน IDOR probing)
+
+---
+
+## 4. Validation (`middlewares/validate.ts`)
+- schema ต่อ endpoint เป็น `{ body?, params?, query? }` ใช้ 2 ที่: route ใส่ `validate(schema)`, controller อ่านด้วย `getValidated(req, schema)` → schema ชุดเดียว type ตรงกันเสมอ
+- เป็น **middleware** (ไม่ใช่เรียกใน controller) เพราะ input ผิดจะไม่ถึง controller เลย และลืมได้ยากกว่า
+- ทำไมไม่อ่าน `req.body` / `req.query` ตรงๆ:
+  - เป็นข้อมูลดิบ (type `any`) ยังไม่ผ่านการแปลง เช่น email ยังไม่ trim/lowercase, `?page=2` ยังเป็น `"2"`
+  - Express 5 ทำ `req.query` เป็น getter อ่านอย่างเดียว เขียนทับไม่ได้
+  - → เก็บค่าที่ตรวจแล้วไว้ที่ `req.validated` (ประกาศ type ใน `types/express.d.ts` ด้วย declaration merging)
+- `getValidated` throw ถ้า route ลืมใส่ `validate()` → พังเสียงดังแทนที่จะได้ `undefined` เงียบๆ
+- `z.object()` **ตัด field ที่ไม่ได้ประกาศทิ้งเงียบๆ** (strip) → ส่ง `"role": "ADMIN"` มาตอนสมัครก็ไม่หลุดถึง service
+  - `z.strictObject()` จะตอบ 400 แทน แต่ไม่เลือกใช้ เพราะ FE ส่ง field เกินโดยไม่ตั้งใจได้บ่อย (เช่น `confirmPassword`) และความปลอดภัยเท่ากัน
+- email: `z.string().trim().toLowerCase().pipe(z.email())` — ถ้าเขียน `z.email().trim()` จะตรวจรูปแบบ**ก่อน** trim แล้วปฏิเสธ `"  a@b.com "`; lowercase เสมอทำให้ `Alice@x.com` กับ `alice@x.com` เป็นบัญชีเดียวกัน
+- รหัสผ่านมี `max(128)` กันส่งรหัสยาวมากๆ มาให้ server hash จนเปลือง CPU/RAM
+- ตอน login **ไม่บังคับ `min(8)`**: ถ้าวันหน้าเพิ่มกฎรหัสผ่าน บัญชีเก่ายังต้อง login ได้
+
+### ตั้งชื่อไฟล์
+`<feature>.{routes,controller,service,schemas,dto}.ts` — `schemas` = Zod schema ขาเข้า (+ type ที่ derive), `dto` = รูปแบบข้อมูลขาออก
+
+---
+
+## 5. Logging
+- ใช้ pino แทน `console.log`: production เขียน JSON บรรทัดละเหตุการณ์ → ระบบ log ค้น/กรองได้; dev ใช้ pino-pretty; test ปิด log
+- **request id**: ใช้ค่าจาก header `X-Request-Id` ถ้ามี (จำกัด ≤ 100 ตัว) ไม่งั้นสุ่มใหม่ แล้วส่งกลับใน response header → ผู้ใช้แจ้งปัญหาพร้อม id ก็ค้น log เจอทันที; `req.log` แนบ id ให้ทุกบรรทัด
+- **redact** cookie / authorization / set-cookie เพราะมี token → ห้ามมีข้อมูลลับใน log
+- serializers log เฉพาะ id, method, url, statusCode (ค่าเริ่มต้นพิมพ์ header ทั้งหมด ยาวและเสี่ยงหลุดข้อมูล)
+- log level: 5xx = `error` (ความผิดของเรา), 4xx = `warn` (ความผิดของ client)
+- ใน sub-router Express ตัด `req.url` เหลือแค่ส่วนท้าย (`/register`) → ใช้ `req.originalUrl` (`/api/auth/register`) ในข้อความ log
+
+---
+
+## 6. Prisma 7
+- ต้องต่อ DB ผ่าน driver adapter (`@prisma/adapter-pg`)
+- PrismaClient ตัวเดียวทั้งแอป (`lib/prisma.ts`)
+- import ไฟล์ในโปรเจคต้องลงท้าย `.js` แม้ไฟล์จริงเป็น `.ts` (ESM + NodeNext)
+- **global `omit: { user: { passwordHash: true } }`** → ไม่ดึง hash ออกมาโดยค่าเริ่มต้น จึงไม่มีทางหลุดไปใน response โดยไม่ตั้งใจ; ที่ต้องใช้จริง (login) ขอเองด้วย `omit: { passwordHash: false }`
+- DTO (`toUserDto`) เลือก field เองทุกครั้ง → เพิ่มคอลัมน์ใหม่ใน DB ก็ไม่หลุดออก API เอง
+- `prisma migrate dev` ไม่รัน `generate` ให้แล้ว → ต้อง `npm run db:generate` ต่อทุกครั้ง
+
+---
+
+## 7. รหัสผ่าน (argon2id)
+- **hash ≠ encryption**: hash ย้อนกลับไม่ได้ ตรวจรหัสโดย hash ค่าที่ผู้ใช้กรอกแล้วเทียบ
+- argon2id = ตัวที่ OWASP แนะนำอันดับแรก
+  - **salt สุ่มใหม่ทุกครั้ง** → รหัสเดียวกันได้ hash ต่างกัน กัน rainbow table (ตาราง hash ที่คำนวณไว้ล่วงหน้า)
+  - **ช้าและกิน RAM โดยตั้งใจ** (memory-hard) → แม้ DB หลุด คนร้ายเดารหัสได้ช้ามาก และใช้ GPU ช่วยได้ไม่มาก
+  - ผลลัพธ์เป็นสตริงเดียวที่มีครบ: `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>` → เก็บคอลัมน์ `password_hash` คอลัมน์เดียว; `verify` อ่าน salt และค่าตั้งค่าจากสตริงนี้เอง
+- ค่าตั้งค่า = ขั้นต่ำของ OWASP: RAM 19 MiB (`memoryCost: 19456`), 2 รอบ, 1 thread (~10–20ms ต่อครั้ง)
+  - **ระบุค่าเองแม้ตรงกับค่าเริ่มต้นของ library** → อัปเกรดแล้วไม่เปลี่ยนเงียบๆ และอ่านโค้ดแล้วรู้ทันที
+  - ไม่ระบุ `algorithm` เพราะค่าเริ่มต้นคือ Argon2id อยู่แล้ว และ enum ของมันเป็น `const enum` ที่ import ข้ามโมดูลไม่ได้เมื่อเปิด `isolatedModules`
+- ใช้ `@node-rs/argon2` (มี prebuilt binary ไม่ต้องรัน install script)
+- ห่อไว้ใน `lib/password.ts` ที่เดียว → เปลี่ยน library/ค่าตั้งค่า แก้ที่เดียว
+
+---
+
+## 8. Register
+- สมัครเองได้แค่ `CUSTOMER` เสมอ ไม่รับ role จาก client
+- **ไม่เช็ค "มี email นี้หรือยัง" ก่อน create** เพราะ 2 request พร้อมกันอาจผ่านการเช็คทั้งคู่ (race condition แบบ check-then-act) → ให้ unique constraint ใน DB ตัดสิน แล้วแปลง `P2002` เป็น 409 `EMAIL_TAKEN`
+
+---
+
+## 9. Login
+- **กัน user enumeration**: ตอบข้อความเดียวกัน (`401 INVALID_CREDENTIALS "Invalid email or password"`) ทั้งกรณีไม่พบ email และรหัสผิด → เดาไม่ได้ว่า email ไหนสมัครไว้
+- **กัน timing attack**: ถ้าไม่พบ email แล้วตอบทันที จะเร็วกว่ากรณีรหัสผิด (ที่ต้องรัน argon2) อย่างชัดเจน คนร้ายจับเวลาก็แยกออก → `verifyPasswordOrDummy` verify กับ **hash หลอก** (สร้างครั้งเดียวตอนโหลดไฟล์ ค่าตั้งค่าเดียวกับของจริง) ทำให้เวลาตอบเท่ากัน
+  - ผลทดสอบจริง: ทั้งสองกรณี ~13–17ms; ถ้าไม่มี dummy hash กรณีไม่พบ email จะ ~1–2ms
+- token ส่งใน **httpOnly cookie เท่านั้น** ไม่ใส่ใน response body
+
+---
+
+## 10. Access token (JWT)
+- ใช้ library `jose`: ไม่มี dependency, async/Promise, มี type ในตัว, ESM
+- **HS256** (เซ็นและตรวจด้วย `JWT_SECRET` ตัวเดียว) เพราะมีแค่ backend นี้ที่ทั้งออกและตรวจ token; ถ้ามีหลาย service ต้องตรวจ → เปลี่ยนเป็น RS256/EdDSA (private key เซ็น, public key ตรวจ)
+- payload: `sub` (userId — claim มาตรฐานของ JWT สำหรับ "token นี้เป็นของใคร") + `role` + `iat`/`exp`
+- **JWT แค่ "เซ็น" ไม่ได้ "เข้ารหัส"**: ใครได้ token ไปก็ decode (base64) อ่าน payload ได้ แต่แก้ไม่ได้เพราะลายเซ็นจะไม่ตรง → ห้ามใส่ข้อมูลลับ
+- **ระบุ `algorithms: ['HS256']` ตอน verify เสมอ**: กันช่องโหว่ `alg: none` (คนร้ายเปลี่ยน header เป็น `none` แล้วลบลายเซ็น) ซึ่งเคยเกิดกับ JWT library หลายตัว
+- ตรวจรูปร่าง payload ซ้ำด้วย Zod (`sub` เป็น uuid, `role` เป็น enum)
+- verify ไม่ผ่าน → throw error ของ jose (`JWTExpired` = หมดอายุ, อื่นๆ = ไม่ถูกต้อง); `lib/` ไม่รู้เรื่อง HTTP → auth middleware เป็นคนแปลงเป็น 401 (`TOKEN_EXPIRED` ให้ FE รู้ว่าต้อง refresh)
+- ผลทดสอบ: token ถูกแก้ payload / หมดอายุ / เซ็นด้วย secret อื่น / `alg: none` / payload ผิดรูป → ถูกปฏิเสธทั้งหมด
+
+---
+
+## 11. Refresh token
+### ทำไมต้องมี
+access token เป็น JWT ที่ server ไม่ได้เก็บ → **ยกเลิกไม่ได้**จนกว่าจะหมดอายุ จึงแยกเป็น 2 ตัว:
+
+| | access token | refresh token |
+|---|---|---|
+| รูปแบบ | JWT (ตรวจได้ไม่ต้องแตะ DB) | สตริงสุ่ม (opaque) |
+| อายุ | สั้น 15 นาที | ยาว 7 วัน |
+| cookie path | `/` (ทุก request) | `/api/auth` (refresh, logout เท่านั้น → ลดโอกาสหลุด) |
+| เก็บที่ server | ไม่เก็บ | เก็บ **hash** ใน `refresh_tokens` → ยกเลิกได้ |
+
+ถ้าตั้ง access token อายุยาว (เช่น 1 วัน): token หลุด / logout / Admin ลด role → สิทธิ์เก่าค้างได้นานถึง 1 วัน (เพราะ `role` อยู่ใน JWT) ประโยชน์ของ refresh token จะหายไป ค่าที่ใช้กันทั่วไปคือ 5–15 นาที
+
+### Flow
+access หมดอายุ → API ตอบ 401 → FE เรียก `POST /api/auth/refresh` → ได้ token คู่ใหม่ → ส่ง request เดิมซ้ำ
+
+### เก็บเป็น hash (SHA-256)
+- refresh token ทำหน้าที่เหมือนรหัสผ่าน (ถือไว้ขอ access token ใหม่ได้ 7 วัน) ถ้า DB หลุดแล้วเก็บตรงๆ คนร้ายเอาไปใช้ได้ทันที
+- **ทำไม SHA-256 (เร็ว) ไม่ใช่ argon2 (ช้า)**:
+  | | รหัสผ่าน | refresh token |
+  |---|---|---|
+  | ที่มา | คนตั้ง เดาได้ | เครื่องสุ่ม 256 bit |
+  | ถ้า hash เร็ว | ไล่เดาได้พันล้านครั้ง/วินาที → ต้องช้า | ไล่ครบ 2²⁵⁶ ไม่ไหวอยู่แล้ว → เร็วได้ |
+  | การค้น | หา user จาก email แล้ว verify | `WHERE token_hash = sha256(token)` ได้ทันที |
+- argon2 มี salt สุ่ม → hash ไม่เคยซ้ำ ค้นด้วย `=` ไม่ได้; SHA-256 ได้ผลเดิมทุกครั้ง จึงทำ unique index ได้
+
+### Rotation + reuse detection
+- refresh token แต่ละตัว**ใช้ได้ครั้งเดียว** ใช้แล้วถูก revoke และออกตัวใหม่
+- ถ้ามีคนเอาตัวที่ revoke แล้วมาใช้ซ้ำ = token ถูกขโมย → revoke **ทุก token ของ user** (login ใหม่ทุกเครื่อง)
+- **ไม่มี `family_id`** (ตัดสินใจแล้ว): login หลายเครื่องได้ปกติเพราะ 1 login = 1 แถว และ logout เฉพาะเครื่องได้ (revoke ด้วย hash) สิ่งที่เสียไปคือ ตัดได้แค่ทุก session (ไม่ใช่เฉพาะ session ที่โดนขโมย) และทำหน้า "อุปกรณ์ที่ login อยู่" ไม่ได้
+- `revoked_at` เป็น timestamp แทน boolean → รู้ว่าเกิดเมื่อไหร่
+- `expires_at` เก็บที่ server ด้วย ไม่พึ่ง `maxAge` ของ cookie ที่ client แก้เองได้
+- TODO: cron ลบแถวที่หมดอายุ (ตารางโตทุกครั้งที่ refresh)
+
+---
+
+## 12. Cookie
+| option | ทำไม |
+|---|---|
+| `httpOnly: true` | JS ในเบราว์เซอร์อ่านไม่ได้ → XSS ขโมย token ไม่ได้ |
+| `secure` (production) | ส่งเฉพาะ HTTPS; dev ใช้ `http://localhost` จึงปิดไว้ (ไม่งั้นเบราว์เซอร์ไม่เก็บ cookie) |
+| `sameSite: 'lax'` | ไม่ส่ง cookie ไปกับ POST/fetch ที่มาจากเว็บอื่น → กัน CSRF |
+| `maxAge` | ตรงกับอายุ token (หน่วย **ms**) |
+| `path` | refresh token จำกัดที่ `/api/auth` |
+
+- FE ไม่แตะ token เลย: เบราว์เซอร์แนบ cookie ให้เอง (FE ต้องเรียกด้วย `credentials: "include"`)
+- ตั้ง/ลบ cookie อยู่ใน `auth.cookies.ts` ใช้จาก controller เท่านั้น (เป็นเรื่อง HTTP ไม่ใช่ business logic)
