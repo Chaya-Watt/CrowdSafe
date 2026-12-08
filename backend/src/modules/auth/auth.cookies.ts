@@ -35,7 +35,10 @@ export const clearAuthCookies = (res: Response): void => {
   res.clearCookie(REFRESH_TOKEN_COOKIE, { ...baseOptions, path: REFRESH_TOKEN_PATH })
 }
 
-export const getRefreshTokenCookie = (req: Request): string | undefined => {
-  const value: unknown = req.cookies[REFRESH_TOKEN_COOKIE]
+const readCookie = (req: Request, name: string): string | undefined => {
+  const value: unknown = req.cookies[name]
   return typeof value === 'string' && value !== '' ? value : undefined
 }
+
+export const getAccessTokenCookie = (req: Request) => readCookie(req, ACCESS_TOKEN_COOKIE)
+export const getRefreshTokenCookie = (req: Request) => readCookie(req, REFRESH_TOKEN_COOKIE)

@@ -216,7 +216,18 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 
 ---
 
-## 12. Cookie
+## 12. Middleware `auth` / `requireRole`
+- `auth`: อ่าน cookie `access_token` → verify JWT → `req.user = { userId, role }`
+  - **ไม่แตะ DB** (เชื่อข้อมูลใน JWT) = ข้อดีของ JWT: เร็ว ไม่ต้อง query ทุก request — แลกกับ role ที่อาจช้าไปได้ไม่เกินอายุ access token (15 นาที)
+  - แยก error code: `TOKEN_EXPIRED` (FE ควร refresh แล้วลองใหม่) vs `INVALID_TOKEN` (ไปหน้า login) vs `UNAUTHORIZED` (ไม่มี token)
+- `requireRole(...roles)`: role ไม่อยู่ในรายการ → **403** (login แล้วแต่ไม่มีสิทธิ์) ต่างจาก **401** (ยังไม่ได้ login / token ใช้ไม่ได้)
+  - เช็คแค่ role — การเช็คความเป็นเจ้าของ (Customer ดูได้แค่ Event ตัวเอง) และคนรับผิดชอบ อยู่ใน service เพราะต้องโหลดข้อมูลก่อน
+  - **เช็คที่ backend เสมอ** การซ่อนปุ่มใน UI ไม่ใช่การป้องกัน (ยิง API ตรงได้)
+- controller อ่าน user ผ่าน `getAuthUser(req)` ซึ่ง throw ถ้า route ลืมใส่ `auth` → ได้ 500 ทันทีแทนที่จะทำงานแบบไม่รู้ว่าใครเรียก (หลักเดียวกับ `getValidated`) และไม่ต้องเช็ค `undefined` ทุก controller
+- `GET /auth/me` อ่านจาก DB (ชื่อ/email/role ล่าสุด); บัญชีถูกลบหลังออก token → 401
+- `req.user` ประกาศ type ใน `types/express.d.ts` (declaration merging เหมือน `req.validated`)
+
+## 13. Cookie
 | option | ทำไม |
 |---|---|
 | `httpOnly: true` | JS ในเบราว์เซอร์อ่านไม่ได้ → XSS ขโมย token ไม่ได้ |

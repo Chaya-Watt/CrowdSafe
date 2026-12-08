@@ -29,10 +29,13 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
-| POST | `/auth/register` | ทุกคน | สมัครเป็น Customer เท่านั้น (role ไม่รับจาก body) |
-| POST | `/auth/login` | ทุกคน | ตรวจรหัสผ่าน → `Set-Cookie` (httpOnly, secure, sameSite) |
-| POST | `/auth/logout` | login แล้ว | ล้าง cookie |
-| GET | `/auth/me` | login แล้ว | ข้อมูลผู้ใช้ปัจจุบัน `{ id, name, email, role }` |
+| POST | `/auth/register` | ทุกคน | สมัครเป็น Customer เท่านั้น (role ไม่รับจาก body) → 201; email ซ้ำ → 409 `EMAIL_TAKEN` |
+| POST | `/auth/login` | ทุกคน | ตรวจรหัสผ่าน → `Set-Cookie` `access_token` (path `/`, 15 นาที) + `refresh_token` (path `/api/auth`, 7 วัน); ผิด → 401 `INVALID_CREDENTIALS` (ข้อความเดียวกันทุกกรณี) |
+| POST | `/auth/refresh` | มี cookie `refresh_token` | rotate → cookie คู่ใหม่ + `{ data: user }`; ใช้ไม่ได้ → 401 `INVALID_REFRESH_TOKEN` (ลบ cookie); refresh ชนกับแท็บอื่น → 409 `REFRESH_CONFLICT` (ไม่แตะ cookie → ส่ง request เดิมซ้ำ) |
+| POST | `/auth/logout` | ทุกคน (ไม่ต้องมี access token ที่ใช้ได้) | revoke refresh token ของเครื่องนี้ + ล้าง cookie → 204 (idempotent) |
+| GET | `/auth/me` | login แล้ว | ข้อมูลผู้ใช้ปัจจุบันจาก DB `{ id, name, email, role }`; บัญชีถูกลบ → 401 |
+
+**401 จาก endpoint ที่ต้อง login** (middleware `auth`): `UNAUTHORIZED` = ไม่มี token, `TOKEN_EXPIRED` = หมดอายุ → FE เรียก `/auth/refresh` แล้วส่ง request เดิมซ้ำ, `INVALID_TOKEN` = token ไม่ถูกต้อง → ไปหน้า login
 
 ## Users
 

@@ -203,6 +203,7 @@ backend/src/
 - service รับ `db = prisma` เป็นพารามิเตอร์ → ใช้ได้ทั้งเดี่ยวและใน `prisma.$transaction`
 - Express 5: `req.query` อ่านอย่างเดียว → validate middleware เก็บค่าที่ parse แล้วไว้ที่ `req.validated` (type ประกาศใน `src/types/express.d.ts`); async error ไม่ต้อง try/catch
 - Validation: schema ต่อ endpoint เป็น object `{ body?, params?, query? }` ใน `<feature>.schemas.ts` → route ใส่ `validate(schema)` **เสมอ** (เป็น middleware เพื่อให้ input ผิดไม่ถึง controller เลย) และ controller อ่านด้วย `getValidated(req, schema)` เท่านั้น — ห้ามอ่าน `req.body`/`req.query` ดิบ (ยังไม่ trim/lowercase/แปลงชนิด); ลืมใส่ `validate()` → `getValidated` throw ทันที
+- Auth: route ที่ต้อง login ใส่ `auth` (+ `requireRole(UserRole.STAFF, ...)` ถ้าจำกัด role) → controller อ่านผู้ใช้ด้วย `getAuthUser(req)` (`{ userId, role }`) เท่านั้น — ลืมใส่ `auth` → throw ทันที; ownership/assignee เช็คใน service
 - Enum: ใช้ enum ที่ Prisma generate (`UserRole.CUSTOMER`, `EventStatus.APPROVED`) import จาก `generated/prisma/client.js` — ห้ามพิมพ์สตริงเองหรือสร้าง enum ซ้ำ
 - User ใน response: ผ่าน `toUserDto` เสมอ; Prisma client ตั้ง global `omit: { user: { passwordHash: true } }` → query ไหนต้องใช้ hash (login) ให้ขอเองด้วย `omit: { passwordHash: false }`
 - Logging: ใช้ `req.log` ใน handler (มี request id) หรือ `logger` จาก `lib/logger.ts` — ห้ามใช้ `console.log` (ยกเว้น `config/env.ts` ที่รันก่อน logger)

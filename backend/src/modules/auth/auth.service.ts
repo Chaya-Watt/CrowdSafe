@@ -98,6 +98,13 @@ export const refresh = async (token: string | undefined) => {
   })
 }
 
+/** Current user from the DB (fresh name/email/role). 401 if the account was deleted after the token was issued. */
+export const getMe = async (userId: string) => {
+  const user = await prisma.user.findUnique({ where: { id: userId } })
+  if (!user) throw unauthorized('User no longer exists')
+  return user
+}
+
 /** Revokes the presented refresh token. Idempotent: a missing, unknown or already-revoked token is ignored. */
 export const logout = async (token: string | undefined) => {
   if (!token) return

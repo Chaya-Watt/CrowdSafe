@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express'
 import { AppError } from '../../errors/app-error.js'
+import { getAuthUser } from '../../middlewares/auth.js'
 import { getValidated } from '../../middlewares/validate.js'
 import { toUserDto } from '../users/users.dto.js'
 import { clearAuthCookies, getRefreshTokenCookie, setAuthCookies } from './auth.cookies.js'
@@ -34,6 +35,13 @@ export const refresh: RequestHandler = async (req, res) => {
     if (err instanceof AppError && err.status === 401) clearAuthCookies(res)
     throw err
   }
+}
+
+// GET /api/auth/me
+export const me: RequestHandler = async (req, res) => {
+  const { userId } = getAuthUser(req)
+  const user = await authService.getMe(userId)
+  res.json({ data: toUserDto(user) })
 }
 
 // POST /api/auth/logout
