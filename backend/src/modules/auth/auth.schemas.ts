@@ -17,4 +17,14 @@ export const registerSchema = {
   }),
 }
 
+export const loginSchema = {
+  body: z.object({
+    email,
+    // ไม่บังคับ min(8) ตอน login: ถ้าวันหน้าเพิ่มกฎรหัสผ่าน บัญชีเก่ายังต้อง login ได้
+    // (ยังคง max ไว้ กันส่งรหัสยาวมากๆ มาให้ verify)
+    password: z.string().min(1, 'Password is required').max(128),
+  }),
+}
+
 export type RegisterInput = z.output<typeof registerSchema.body>
+export type LoginInput = z.output<typeof loginSchema.body>
