@@ -1,7 +1,8 @@
 import type { RequestHandler } from 'express'
+import { AppError } from '../../errors/app-error.js'
 import { getValidated } from '../../middlewares/validate.js'
 import { toUserDto } from '../users/users.dto.js'
-import { setAuthCookies } from './auth.cookies.js'
+import { clearAuthCookies, getRefreshTokenCookie, setAuthCookies } from './auth.cookies.js'
 import { loginSchema, registerSchema } from './auth.schemas.js'
 import * as authService from './auth.service.js'
 
@@ -18,4 +19,19 @@ export const login: RequestHandler = async (req, res) => {
   const { user, ...tokens } = await authService.login(body)
   setAuthCookies(res, tokens) // tokens go in httpOnly cookies only, never in the body
   res.json({ data: toUserDto(user) })
+}
+
+// POST /api/auth/refresh
+export const refresh: RequestHandler = async (req, res) => {
+  const refreshToken = getRefreshTokenCookie(req)
+  try {
+    const { user, ...tokens } = await authService.refresh(refreshToken)
+    setAuthCookies(res, tokens)
+    res.json({ data: toUserDto(user) })
+  } catch (err) {
+    // 401: the cookie is useless, so drop it. 409 (REFRESH_CONFLICT): leave cookies alone —
+    // another tab has just received new ones, and clearing them would log the user out.
+    if (err instanceof AppError && err.status === 401) clearAuthCookies(res)
+    throw err
+  }
 }

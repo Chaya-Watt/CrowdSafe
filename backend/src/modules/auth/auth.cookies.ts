@@ -1,5 +1,5 @@
 // Auth cookies. HTTP-only concern, so used from controllers, not services.
-import type { CookieOptions, Response } from 'express'
+import type { CookieOptions, Request, Response } from 'express'
 import { env } from '../../config/env.js'
 import type { AuthTokens } from './auth.service.js'
 
@@ -27,4 +27,15 @@ export const setAuthCookies = (res: Response, tokens: AuthTokens): void => {
     path: REFRESH_TOKEN_PATH,
     maxAge: env.REFRESH_TOKEN_TTL * 1000,
   })
+}
+
+// Browsers only clear a cookie when path (and the other attributes) match the ones it was set with.
+export const clearAuthCookies = (res: Response): void => {
+  res.clearCookie(ACCESS_TOKEN_COOKIE, { ...baseOptions, path: '/' })
+  res.clearCookie(REFRESH_TOKEN_COOKIE, { ...baseOptions, path: REFRESH_TOKEN_PATH })
+}
+
+export const getRefreshTokenCookie = (req: Request): string | undefined => {
+  const value: unknown = req.cookies[REFRESH_TOKEN_COOKIE]
+  return typeof value === 'string' && value !== '' ? value : undefined
 }

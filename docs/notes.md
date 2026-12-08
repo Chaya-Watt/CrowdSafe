@@ -102,6 +102,13 @@ comment ในโค้ดเก็บไว้แค่สิ่งที่ถ
 - DTO (`toUserDto`) เลือก field เองทุกครั้ง → เพิ่มคอลัมน์ใหม่ใน DB ก็ไม่หลุดออก API เอง
 - `prisma migrate dev` ไม่รัน `generate` ให้แล้ว → ต้อง `npm run db:generate` ต่อทุกครั้ง
 
+### Transaction และ type `Db`
+- `prisma.$transaction(async (tx) => { ... })` (interactive transaction): ยืม connection 1 เส้น → `BEGIN` → callback จบปกติ `COMMIT`, throw → `ROLLBACK` ทั้งหมด
+- **ใน transaction ต้องใช้ `tx` เสมอ** ถ้าเรียก `prisma` ตรงๆ จะไปใช้ connection อื่น → ไม่อยู่ใน transaction ไม่ถูก rollback และอาจค้าง (deadlock) ถ้ารอ row lock ที่ `tx` ถืออยู่
+- service ที่ถูกเรียกทั้งเดี่ยวๆ และใน transaction จึงรับ client เป็นพารามิเตอร์ `db: Db = prisma` (default parameter → ไม่ส่งมาก็ได้ `prisma`)
+- `tx` ไม่ใช่ type เดียวกับ `prisma`: Prisma ตัด `$connect`, `$disconnect`, `$on`, `$use`, `$extends` ออก (`ITXClientDenyList`) → `type Db = Omit<typeof prisma, ITXClientDenyList>` รับได้ทั้งคู่
+- ไม่ใช้ `Prisma.TransactionClient` เพราะสร้างจาก client ค่าเริ่มต้นที่ไม่รู้จัก global `omit` ของเรา → type ของ user ไม่ตรง
+
 ---
 
 ## 7. รหัสผ่าน (argon2id)
@@ -174,7 +181,26 @@ access หมดอายุ → API ตอบ 401 → FE เรียก `POST 
 - refresh token แต่ละตัว**ใช้ได้ครั้งเดียว** ใช้แล้วถูก revoke และออกตัวใหม่
 - ถ้ามีคนเอาตัวที่ revoke แล้วมาใช้ซ้ำ = token ถูกขโมย → revoke **ทุก token ของ user** (login ใหม่ทุกเครื่อง)
 - **ไม่มี `family_id`** (ตัดสินใจแล้ว): login หลายเครื่องได้ปกติเพราะ 1 login = 1 แถว และ logout เฉพาะเครื่องได้ (revoke ด้วย hash) สิ่งที่เสียไปคือ ตัดได้แค่ทุก session (ไม่ใช่เฉพาะ session ที่โดนขโมย) และทำหน้า "อุปกรณ์ที่ login อยู่" ไม่ได้
-- `revoked_at` เป็น timestamp แทน boolean → รู้ว่าเกิดเมื่อไหร่
+- `revoked_at` เป็น timestamp แทน boolean → รู้ว่าเกิดเมื่อไหร่ (และใช้คำนวณ grace period)
+
+### `POST /api/auth/refresh` (flow)
+1. ไม่มี cookie / ไม่พบ hash / หมดอายุ → 401 `INVALID_REFRESH_TOKEN` + ลบ cookie
+2. พบแต่ถูก revoke แล้ว:
+   - revoke ไม่เกิน 10 วินาที → 409 `REFRESH_CONFLICT` (ดูหัวข้อถัดไป)
+   - เกินกว่านั้น → ถือว่าถูกขโมย: revoke ทุก token ของ user + log warn → 401
+3. ใช้ได้ → transaction: revoke ตัวเก่า + สร้างตัวใหม่ → ตั้ง cookie คู่ใหม่ → 200 `{ data: user }`
+
+- **อ่าน role ใหม่จาก DB ทุกครั้งที่ refresh** (`include: { user: true }`) ไม่คัดลอกจาก access token เดิม → Admin เปลี่ยน role แล้วมีผลภายใน 15 นาที
+- **revoke ตัวเก่าแบบมีเงื่อนไข** `updateMany({ where: { id, revokedAt: null } })` ถ้า 2 request ใช้ token เดียวกันพร้อมกัน PostgreSQL ล็อกแถวตอน UPDATE → request ที่สองรอจนตัวแรก commit แล้วเช็คเงื่อนไขใหม่ ได้ `count = 0` → มีแค่ตัวเดียวที่ชนะ (แนวเดียวกับ `transitionStatus`: `UPDATE ... WHERE id = ? AND status = <เดิม>`)
+- **revoke ทุก token ต้องทำนอก transaction**: ถ้าทำใน transaction แล้ว throw ต่อ → rollback → การ revoke หายไปด้วย
+
+### ปัญหาเปิดหลายแท็บ → grace period 10 วินาที
+cookie ใช้ร่วมกันทุกแท็บ: แท็บ A กับ B refresh พร้อมกันด้วย token เดียวกัน → A สำเร็จ (token ถูก revoke) → B เจอ token ที่ revoke แล้ว → ถ้าไม่มี grace period ระบบจะคิดว่าโดนขโมยแล้ว logout ทุกเครื่อง
+- ภายใน 10 วินาทีหลัง revoke → ตอบ 409 `REFRESH_CONFLICT` ไม่ revoke เพิ่ม และ**ไม่แตะ cookie** (ถ้า response ของ B ลบ cookie จะลบ token ใหม่ที่ A เพิ่งได้ → ผู้ใช้หลุดอยู่ดี) → FE ส่ง request เดิมซ้ำ (ตอนนั้นเบราว์เซอร์มี cookie ใหม่แล้ว)
+- ไม่ออก token ใหม่ให้ในช่วง grace (คนร้ายที่ใช้ token เก่าช่วงนั้นได้แค่ 409) สิ่งที่เสียไปคือการตรวจจับการขโมยใน 10 วินาทีนั้นเท่านั้น
+- Okta / Auth0 ใช้แนวคิดเดียวกัน ("grace period" / "reuse interval")
+- ฝั่ง FE ควรทำ single-flight (หลาย request ในแท็บเดียวกันที่เจอ 401 รอ refresh ครั้งเดียวกัน)
+- controller แยกกรณีจาก status: 401 → ลบ cookie, 409 → ไม่แตะ
 - `expires_at` เก็บที่ server ด้วย ไม่พึ่ง `maxAge` ของ cookie ที่ client แก้เองได้
 - TODO: cron ลบแถวที่หมดอายุ (ตารางโตทุกครั้งที่ refresh)
 

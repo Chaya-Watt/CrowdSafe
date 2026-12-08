@@ -3,9 +3,11 @@ import { conflict, unauthorized } from '../../errors/app-error.js'
 import { Prisma, UserRole } from '../../generated/prisma/client.js'
 import type { User } from '../../generated/prisma/client.js'
 import { signAccessToken } from '../../lib/jwt.js'
+import { logger } from '../../lib/logger.js'
 import { hashPassword, verifyPasswordOrDummy } from '../../lib/password.js'
 import { prisma } from '../../lib/prisma.js'
-import { generateRefreshToken } from '../../lib/refresh-token.js'
+import type { Db } from '../../lib/prisma.js'
+import { generateRefreshToken, hashRefreshToken } from '../../lib/refresh-token.js'
 import type { LoginInput, RegisterInput } from './auth.schemas.js'
 
 export type AuthTokens = { accessToken: string; refreshToken: string }
@@ -48,12 +50,69 @@ export const login = async (input: LoginInput) => {
   return { user: safeUser, ...tokens }
 }
 
+// A token revoked this recently was most likely rotated by a parallel request (e.g. another tab),
+// not stolen. See docs/notes.md (refresh token).
+const REFRESH_GRACE_PERIOD_MS = 10_000
+
+const invalidRefreshToken = () =>
+  unauthorized('Invalid or expired refresh token', 'INVALID_REFRESH_TOKEN')
+
+const refreshConflict = () =>
+  conflict('Refresh token was just rotated by another request', 'REFRESH_CONFLICT')
+
+/**
+ * Rotates the refresh token: revokes the presented one and issues a new pair.
+ * Throws 401 INVALID_REFRESH_TOKEN, or 409 REFRESH_CONFLICT when a parallel refresh won the race.
+ */
+export const refresh = async (token: string | undefined) => {
+  if (!token) throw invalidRefreshToken()
+
+  const stored = await prisma.refreshToken.findUnique({
+    where: { tokenHash: hashRefreshToken(token) },
+    include: { user: true }, // fresh role from the DB, not from the old access token
+  })
+  if (!stored) throw invalidRefreshToken()
+
+  if (stored.revokedAt) {
+    if (Date.now() - stored.revokedAt.getTime() <= REFRESH_GRACE_PERIOD_MS) throw refreshConflict()
+
+    // Reuse of an old token: assume it was stolen and end every session of this user.
+    // Done outside any transaction — throwing inside one would roll the revoke back.
+    await revokeAllUserTokens(stored.userId)
+    logger.warn({ userId: stored.userId }, 'Refresh token reuse detected; all sessions revoked')
+    throw invalidRefreshToken()
+  }
+
+  if (stored.expiresAt <= new Date()) throw invalidRefreshToken()
+
+  return prisma.$transaction(async (tx) => {
+    // Conditional update: if two requests race with the same token, only one gets count = 1.
+    const { count } = await tx.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    })
+    if (count === 0) throw refreshConflict()
+
+    const tokens = await issueTokens(stored.user, tx)
+    return { user: stored.user, ...tokens }
+  })
+}
+
+export const revokeAllUserTokens = (userId: string, db: Db = prisma) =>
+  db.refreshToken.updateMany({
+    where: { userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  })
+
 /** Issues a new access token and a new refresh token (stored as a hash). Used by login and refresh. */
-export const issueTokens = async (user: Pick<User, 'id' | 'role'>): Promise<AuthTokens> => {
+export const issueTokens = async (
+  user: Pick<User, 'id' | 'role'>,
+  db: Db = prisma,
+): Promise<AuthTokens> => {
   const accessToken = await signAccessToken({ userId: user.id, role: user.role })
 
   const { token, tokenHash } = generateRefreshToken()
-  await prisma.refreshToken.create({
+  await db.refreshToken.create({
     data: {
       userId: user.id,
       tokenHash,
