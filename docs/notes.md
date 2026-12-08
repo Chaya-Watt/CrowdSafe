@@ -304,7 +304,24 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - route group `(auth)`, `(app)`: วงเล็บไม่ปรากฏใน URL ใช้แยก layout (หน้า login ไม่มีเมนู, หน้าที่ login แล้วมี header)
 - ชั้น: page → component → queries → api → `lib/api.ts` → rewrites → Express (component ห้าม `fetch` ตรง)
 
-## 20. Next.js กับ AI agent
+## 20. `apiFetch` (`lib/api.ts`)
+- ใช้ `fetch` ของ browser ไม่ใช้ axios/ky: ส่วนที่ยาก (refresh, code ของ backend) ต้องเขียนเองอยู่แล้ว ส่วน retry/cache เป็นงานของ TanStack Query → ไม่ต้องเพิ่ม dependency
+  - axios ทำ refresh ด้วย **interceptor** (ดัก response ก่อนถึงผู้เรียก) ซึ่งก็คือ logic เดียวกับที่ `apiFetch` ทำ
+- refresh เมื่อได้ 401 `UNAUTHORIZED` **หรือ** `TOKEN_EXPIRED`:
+  - cookie `access_token` มี `maxAge` = อายุ token → พอครบ 15 นาที browser ลบ cookie ทิ้งเอง → request ไม่มี token → backend ตอบ `UNAUTHORIZED` (กรณีที่เจอบ่อยที่สุด)
+  - `TOKEN_EXPIRED` เกิดเมื่อ cookie ยังถูกส่งแต่ JWT หมดอายุแล้ว (เช่น นาฬิกาเหลื่อมกันนิดหน่อย)
+  - `INVALID_TOKEN` (token ถูกแก้) ไม่ refresh — ส่ง error ต่อไปเลย
+- **single-flight**: เก็บ promise ของการ refresh ที่กำลังทำอยู่ไว้ในตัวแปรเดียว (`refreshing ??= ...`) → 4 request ได้ 401 พร้อมกัน = refresh 1 ครั้ง แล้วทั้ง 4 ยิงซ้ำ
+  - ถ้าไม่ทำ: request ที่ 2 จะส่ง refresh token ที่ถูกหมุนไปแล้ว → reuse detection ของ backend มองว่าถูกขโมย → revoke ทุกเครื่อง
+  - หลังจบ (`finally`) ล้างตัวแปร เพื่อให้รอบหน้า refresh ใหม่ได้
+- ยิงซ้ำแค่ 1 ครั้ง ไม่วนลูป; refresh ไม่สำเร็จ → throw 401 ให้ผู้เรียก (AuthProvider) พาไปหน้า login
+- refresh ได้ 409 `REFRESH_CONFLICT` = แท็บอื่นเพิ่ง refresh และได้ cookie ใหม่แล้ว (cookie ใช้ร่วมกันทุกแท็บ) → ถือว่าสำเร็จ
+  - ข้อจำกัดที่ยอมรับ: ถ้า response ของแท็บอื่นยังมาไม่ถึง การยิงซ้ำอาจได้ 401 อีก → ผู้ใช้เห็น error ครั้งเดียว (เกิดยากมาก)
+- `import 'client-only'`: ตัวแปร `refreshing` อยู่ระดับ module ถ้าถูก import บน server จะใช้ร่วมกันข้ามผู้ใช้ → ให้ build error ทันทีถ้ามี Server Component import
+- AbortError (TanStack Query ยกเลิก request) ปล่อยผ่าน ไม่แปลงเป็น `ApiError` เพื่อให้ library รู้ว่าถูกยกเลิก ไม่ใช่ error
+- backend ล่ม → Next proxy ตอบ 500 เป็นข้อความธรรมดา (ไม่ใช่ JSON) → `ApiError(500, 'UNEXPECTED_RESPONSE')`; network หลุด → `ApiError(0, 'NETWORK_ERROR')`
+
+## 21. Next.js กับ AI agent
 - เอกสารตรงรุ่นอยู่ใน `frontend/node_modules/next/dist/docs/` (ค้นด้วย `llms.txt`); `AGENTS.md` ถูก `next dev` สร้าง/อัปเดตเอง
 - `next dev` มี MCP endpoint `/_next/mcp` → ต่อผ่าน `next-devtools-mcp` (ใน `.mcp.json`) ให้ agent อ่าน error ของ browser, log, route และ compile route ได้เอง
 - Next skills (`next-dev-loop`, `next-performance` ฯลฯ) เหมาะกับงานเป็นขั้นตอน; งานวิจัยของ Vercel พบว่าเอกสารที่มากับแพ็กเกจให้ผลดีกว่า skill สำหรับความรู้ทั่วไป

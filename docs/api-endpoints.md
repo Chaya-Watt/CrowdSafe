@@ -38,7 +38,7 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
 **Rate limit (ต่อ IP):** ทุก endpoint ใต้ `/api` (ยกเว้น `/health`) 300 ครั้ง / นาที และซ้อนด้วย login 10 ครั้งที่ไม่สำเร็จ / 15 นาที · register 5 ครั้ง / ชั่วโมง · refresh 60 ครั้ง / 15 นาที → เกิน = 429
 
-**401 จาก endpoint ที่ต้อง login** (middleware `auth`): `UNAUTHORIZED` = ไม่มี token, `TOKEN_EXPIRED` = หมดอายุ → FE เรียก `/auth/refresh` แล้วส่ง request เดิมซ้ำ, `INVALID_TOKEN` = token ไม่ถูกต้อง → ไปหน้า login
+**401 จาก endpoint ที่ต้อง login** (middleware `auth`): `UNAUTHORIZED` = ไม่มี token (รวมกรณี browser ลบ cookie ที่หมดอายุแล้ว), `TOKEN_EXPIRED` = หมดอายุ → ทั้งสองกรณี FE เรียก `/auth/refresh` แล้วส่ง request เดิมซ้ำ, `INVALID_TOKEN` = token ไม่ถูกต้อง → ไปหน้า login
 
 ## Users
 

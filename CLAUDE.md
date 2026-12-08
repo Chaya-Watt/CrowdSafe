@@ -110,7 +110,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - Express สร้าง JWT แล้วส่ง `Set-Cookie` เป็น httpOnly cookie (FE ไม่แตะ token เลย)
 - Cookie options: `httpOnly: true`, `secure: true`, `sameSite: "lax"` (ถ้า FE/BE คนละโดเมนอาจต้องใช้ `"none"` + `secure`)
 - JWT payload: `{ userId, role }` — ห้ามใส่ข้อมูลลับ
-- FE เรียก API ด้วย `credentials: "include"`; Express ตั้ง CORS `credentials: true` + origin ของ FE
+- FE เรียก API แบบ same-origin ผ่าน Next rewrites → browser แนบ cookie ให้เอง (ไม่ต้อง `credentials: "include"`); CORS ใน Express (`credentials: true` + `CORS_ORIGIN`) ยังเก็บไว้สำหรับกรณีเรียกตรง
 - เหตุผล: httpOnly กัน XSS ขโมย token, SameSite กัน CSRF
 - ถ้า cookie ข้ามโดเมนมีปัญหาตอน deploy → พิจารณา BFF pattern (Next.js Route Handler เป็นตัวกลางถือ cookie)
 - ห้ามใช้ `dangerouslySetInnerHTML` กับ input ของผู้ใช้; validate input ฝั่ง BE ด้วย Zod
@@ -247,7 +247,8 @@ frontend/src/
 ```
 ชั้น: `page.tsx` → feature component → `queries.ts` → `api.ts` → `lib/api.ts` → rewrites → Express
 - component ห้าม `fetch` ตรง; `lib/api.ts` ไม่รู้จักฟีเจอร์
-- `apiFetch` เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ; 409 `REFRESH_CONFLICT` → ยิงซ้ำ
+- `apiFetch` (`lib/api.ts`, ใช้ `fetch` ไม่ใช้ axios/ky, `import 'client-only'`) เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `UNAUTHORIZED` (browser ลบ access cookie ที่หมดอายุไปแล้ว) หรือ `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ 1 ครั้ง; refresh ได้ 409 `REFRESH_CONFLICT` → ถือว่าสำเร็จแล้วยิงซ้ำ; refresh ไม่ได้ → throw 401 (ให้ผู้เรียกพาไป login)
+  - คืน body ทั้งก้อน (`ApiResponse<T>` = `{ data }`, `PaginatedResponse<T>` = `{ data, meta }`) → `features/*/api.ts` แกะเอง; error ทุกแบบเป็น `ApiError` (`status`, `code`, `details`, `retryAfter`; status 0 = network error)
 - Dev tools: `.mcp.json` ที่ root มี `next-devtools-mcp` (pin version) → ต่อกับ `/_next/mcp` ของ `next dev` ใช้ `get_errors`, `get_logs`, `get_routes`, `compile_route`; ยังไม่ติดตั้ง Next skills (เอกสารที่มากับแพ็กเกจ + AGENTS.md พอ)
 
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
@@ -260,6 +261,7 @@ frontend/src/
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
+  - [ ] TODO (deploy): ตั้ง env `BACKEND_URL` ของ FE **ก่อน build** (rewrites ถูกคำนวณตอน build; ถ้าไม่ตั้งจะชี้ `localhost:4000` แล้ว `/api/*` ได้ 500)
   - [ ] TODO (deploy): request ผ่าน proxy 2 ชั้น (Vercel rewrites + Render) → ตั้ง `trust proxy` = 2 แล้วเช็คว่า `req.ip` เป็น IP จริงของผู้ใช้ (rate limit ขึ้นกับค่านี้)
 
 ## แนวทางการทำงานกับ Claude
