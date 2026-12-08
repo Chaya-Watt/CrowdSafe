@@ -94,6 +94,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
   - เอกสารบน prisma.io ตอนนี้แสดง Prisma 8 เป็นค่าเริ่มต้น เวลาค้นวิธีใช้ให้ดูเอกสารของ v7
   - Prisma 7 ต่างจากรุ่นเก่า: generator `provider = "prisma-client"` + `output` บังคับ (client อยู่ที่ `src/generated/prisma` → ใส่ใน .gitignore); URL ของ DB อยู่ใน `prisma.config.ts` ไม่ใช่ใน schema; ต้องใช้ driver adapter `@prisma/adapter-pg`; seed ตั้งใน `prisma.config.ts`
   - import client จาก `src/lib/prisma.ts` (instance เดียวทั้งแอป)
+  - ⚠️ Prisma 7: `prisma migrate dev` **ไม่รัน `generate` ให้แล้ว** → หลัง `npm run db:migrate` ต้องรัน `npm run db:generate` ทุกครั้ง ไม่งั้น client ไม่รู้จักตาราง/คอลัมน์ใหม่ (typecheck จะฟ้องเมื่อมีโค้ดใช้)
   - referential actions: Event→User (ลูกค้า) Restrict, Event→User (คนรับผิดชอบ) SetNull, EventProductItem→Event Cascade, EventProductItem→Product Restrict (ใช้ soft delete), History→Event Cascade, History→User SetNull
 - **Database**: PostgreSQL 18 (image `postgres:18` ไม่ใช้ `latest`/alpine — ตรงกับค่าเริ่มต้นของ Neon, มี `uuidv7()` ในตัว) (เลือก PostgreSQL เพราะข้อมูลเป็น relational, ต้องการ transaction สำหรับ stock และมี range type/exclusion constraint สำหรับเช็ควันทับกัน)
 - **Infra**: Docker Compose (api + db) สำหรับ dev; deploy FE บน Vercel, BE บน Render/Railway, DB บน Neon/Supabase
