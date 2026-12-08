@@ -88,6 +88,12 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 
 ## Tech Stack
 - **Frontend**: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui + React Hook Form + Zod
+  - Next.js **16.5.1**, React 19.3, Tailwind 4, TypeScript 6, ESLint (`eslint-config-next` + prettier) + Prettier แบบเดียวกับ backend (+ `prettier-plugin-tailwindcss`); `src/` + alias `@/*`
+  - ⚠️ Next 16 ต่างจากที่ AI รู้จักหลายจุด → **อ่านเอกสารที่มากับแพ็กเกจใน `frontend/node_modules/next/dist/docs/` ก่อนเขียนโค้ด** (ตาม `frontend/AGENTS.md` ซึ่ง `next dev` สร้างกลับมาเองถ้าลบ)
+  - `cacheComponents` + `partialPrefetching` เปิดอยู่ (ค่าเริ่มต้นของ create-next-app และจะเป็นค่าเริ่มต้นทุกโปรเจคใน Next รุ่น major ถัดไป): ข้อมูล dynamic เป็นค่าเริ่มต้น จะ cache ต้องใส่ `'use cache'` เอง
+  - `middleware.ts` เปลี่ยนชื่อเป็น **`proxy.ts`** ใน Next 16
+  - typecheck = `next typegen && tsc --noEmit` (type ของ route เช่น `LayoutProps<'/'>` สร้างโดย Next)
+  - **FE เรียก BE ผ่าน Next.js rewrites** (`/api/:path*` → `BACKEND_URL`) ไม่เรียก Express ตรง → เบราว์เซอร์เห็น origin เดียว cookie เป็น first-party ทั้งบนเครื่องและตอน deploy (Vercel ≠ Render คนละ site); ไม่ใช่ BFF เต็ม — ไม่มี route handler ซ้ำต่อ endpoint
 - **Backend**: Express + TypeScript + Prisma ORM 7 (ใช้รุ่น stable 7.x ห้ามใช้ 8 RC)
   - ⚠️ npm tag `latest` ของ Prisma ชี้ไปที่ 8.0.0-rc แล้ว → **ต้องระบุ `@7` ทุกครั้งที่ install**: `npm install @prisma/client@7 @prisma/adapter-pg@7` และ `npm install -D prisma@7` ห้ามพิมพ์ `npm install prisma` เฉยๆ; ใน package.json ใช้ `"^7.x.x"`
   - Prisma 8 เขียนใหม่ทั้งหมด (contract.prisma, `@prisma/orm-postgres`, query คนละแบบ) — schema และโค้ดในโปรเจคนี้เป็นแบบ Prisma 7
@@ -139,7 +145,7 @@ Relationships: users 1:N events (ในฐานะลูกค้า), users 0.
 
 ## หน้าจอและ Route (Next.js)
 แยก route ตาม role แต่ใช้ component ร่วมกัน (`<EventTable>`, `<EventStatusBadge>`, `<EventDetail>`, `<EventActions>`, `<EventForm>`)
-- ป้องกันสิทธิ์ใน `middleware.ts` ตาม prefix: `/my-events/*` = CUSTOMER, `/manage/*` = STAFF หรือ ADMIN, `/admin/*` = ADMIN (backend ต้องเช็คซ้ำเสมอ)
+- ป้องกันสิทธิ์ใน `proxy.ts` (ชื่อใหม่ของ `middleware.ts` ใน Next 16) ตาม prefix: `/my-events/*` = CUSTOMER, `/manage/*` = STAFF หรือ ADMIN, `/admin/*` = ADMIN (backend ต้องเช็คซ้ำเสมอ)
 - หลัง login: Customer → `/my-events`, Staff/Admin → `/manage/events`
 - หน้ารายละเอียด Event: `<EventActions>` แสดงปุ่มตาม `allowedActions` ที่ backend ส่งมา (FE ไม่เขียนกฎซ้ำ)
 - `<EventForm>` ใช้ทั้งสร้างและแก้ไข (Customer เท่านั้น); Staff ปรับวันเตรียม/วันคืนผ่าน dialog ในหน้ารายละเอียด
@@ -224,6 +230,7 @@ backend/src/
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
+  - [ ] TODO (deploy): request ผ่าน proxy 2 ชั้น (Vercel rewrites + Render) → ตั้ง `trust proxy` = 2 แล้วเช็คว่า `req.ip` เป็น IP จริงของผู้ใช้ (rate limit ขึ้นกับค่านี้)
 
 ## แนวทางการทำงานกับ Claude
 - ผู้ใช้กำลังเรียนรู้ไปด้วย: อธิบายแนวคิดเป็นภาษาไทยเมื่อเจอเรื่องใหม่ (เคยอธิบายไปแล้ว: JWT, httpOnly cookie, XSS, CSRF, BFF, ER diagram + crow's foot, junction table, 1NF, transaction, race condition, `SELECT ... FOR UPDATE`, deadlock, SQL injection กับ `$queryRaw`, index แบบเดี่ยว/แบบคู่ + leftmost prefix, decimal vs float, เงินเป็น string ใน JSON, UUID v7 vs v4 + IDOR, Prisma relation/`@map`/`@updatedAt`, onDelete ทั้ง 5 แบบ, soft delete)
