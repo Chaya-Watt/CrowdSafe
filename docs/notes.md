@@ -538,3 +538,16 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **`allowedActions` คำนวณใน service จาก `status-machine.ts`** ตามผู้ที่เปิดดู: งาน OVERDUE เดียวกัน — Staff ที่ไม่ได้รับผิดชอบได้ `[]`, คนรับผิดชอบได้ `RETURN`, Admin ได้ `RETURN, ASSIGN`
 - **DTO type มาจาก return type ของ service** (`Awaited<ReturnType<typeof getEvent>>`): เพิ่ม field ใน service แล้ว DTO รู้ทันที ไม่ต้องเขียน type ซ้ำ
 - `?status=A&status=B`: Express (query parser แบบ simple) ให้ array เมื่อ key ซ้ำ แต่ให้ string เมื่อมีค่าเดียว → schema รับทั้ง 2 แบบแล้วแปลงเป็น array เสมอ
+
+## 40. สร้าง / แก้ / ลบ Event (`POST`, `PATCH`, `DELETE /events`)
+- **PATCH ส่งครบทุกช่อง** (ต่างจาก PATCH สินค้าที่ส่งเฉพาะช่องที่แก้): วันที่ 3 ค่า (`startAt`, `endAt`, `prepDays`) ต้องมาพร้อมกันถึงจะคำนวณช่วงจองได้ และ `items` เป็นชุดที่แทนที่ของเดิม — ใช้ Zod schema ตัวเดียวกับ POST; ไม่มีปัญหา lost update แบบสินค้าเพราะเจ้าของงานมีคนเดียว
+- **"ห้ามของานย้อนหลัง" อยู่ใน Zod** (`planSchedule(body).prepareStartAt >= new Date()`, path `startAt`) → ได้ 400 `VALIDATION_ERROR` แบบรายช่อง ฟอร์มแสดงใต้ช่องได้เลยด้วย `setServerErrors` — ข้อเสีย: schema ขึ้นกับเวลาปัจจุบัน (ไม่ pure) แต่ยอมรับได้เพราะเป็นกฎที่ต้องเช็คตอนรับ request อยู่แล้ว
+- **ล็อกแถว Event ตอนแก้/ลบ** (`lockVisibleEvent`): การแก้มีหลายคำสั่ง (ลบ items เก่า, อัปเดต event, สร้าง items ใหม่) → ถ้าไม่ล็อก ลูกค้าอ่านสถานะ SUBMITTED แล้ว Staff กด start-review แทรกเข้ามา → ลูกค้าแก้งานที่กำลังถูก review อยู่; ล็อกแล้ว start-review (ซึ่ง `UPDATE ... WHERE status = 'SUBMITTED'` ต้องได้ row lock เหมือนกัน) จะรอจนการแก้เสร็จ แล้วเห็นข้อมูลชุดใหม่
+  - ทดสอบจริง: psql ถือล็อก 3 วินาที → PATCH รอ 2.44 วินาที (ปกติ 0.02)
+  - **เช็คว่ามองเห็นได้ก่อนล็อก**: คนนอกยิง PATCH ใส่ id งานคนอื่น → ได้ 404 โดยไม่เคยถือล็อกแถวนั้น (ไม่งั้นใช้ request ไปขวางงานคนอื่นได้); ทำได้เพราะเจ้าของงานไม่มีวันเปลี่ยน
+  - **อ่านใหม่หลังได้ล็อก**: สถานะที่อ่านก่อนล็อกอาจเก่าแล้ว (ระหว่างรอ อีก transaction อาจเปลี่ยนไป) → ตัดสินด้วยข้อมูลหลังล็อกเท่านั้น
+- **`assertAllowed` แปลงผลของ state machine เป็น HTTP**: `FORBIDDEN` → 403, `WRONG_STATUS` → 409 `INVALID_STATUS` (`details.status`), `TOO_EARLY` → 409 — ใช้ซ้ำใน transitionStatus (BE-9)
+- **`requireRole(CUSTOMER)` ที่ route + state machine ใน service** (defense in depth): route บอกให้เห็นทันทีว่าใครเรียกได้ ส่วน service เช็คกฎที่ละเอียดกว่า (เจ้าของ, สถานะ)
+- **สินค้าที่ไม่มีอยู่หรือถูกลบ → 409 `PRODUCT_UNAVAILABLE`** พร้อม `productIds` ทุกตัว (ไม่หยุดที่ตัวแรก) → ฟอร์มชี้ได้ทีเดียวว่าต้องเอาตัวไหนออก
+- **สินค้าซ้ำ → 400 จาก Zod** ก่อนถึง DB (มี unique constraint ใน DB รับอีกชั้น แต่ข้อความจาก Zod ชัดกว่า P2002)
+- สคริปต์ทดสอบ: การต่อ JSON ใน shell พังง่าย (quote ซ้อน) → ใช้ Node script (`fetch` + `JSON.stringify`) สำหรับ request ที่มี body ซับซ้อน

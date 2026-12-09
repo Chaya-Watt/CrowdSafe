@@ -1,12 +1,12 @@
-import { notFound } from '../../errors/app-error.js'
+import { conflict, forbidden, notFound } from '../../errors/app-error.js'
 import { EventStatus, Prisma, UserRole } from '../../generated/prisma/client.js'
 import type { AccessTokenPayload } from '../../lib/jwt.js'
 import { toSkipTake } from '../../lib/pagination.js'
 import { prisma } from '../../lib/prisma.js'
 import type { Db } from '../../lib/prisma.js'
-import { prepDaysOf } from './domain/schedule.js'
-import { allowedActions } from './domain/status-machine.js'
-import type { ListEventsQuery } from './events.schemas.js'
+import { planSchedule, prepDaysOf, reschedule } from './domain/schedule.js'
+import { allowedActions, checkAction, EventAction } from './domain/status-machine.js'
+import type { EventInput, ListEventsQuery } from './events.schemas.js'
 
 /**
  * The events a user may see. Outside it an event answers 404, not 403, so nobody can probe
@@ -122,4 +122,148 @@ export const getEvent = async (
     prepDays: prepDaysOf(event),
     allowedActions: allowedActions(event, { type: 'USER', ...user }, now),
   }
+}
+
+/** Creates a DRAFT owned by `user`, with its first history row. Returns it like getEvent. */
+export const createEvent = async (
+  input: EventInput,
+  user: AccessTokenPayload,
+  now = new Date(),
+) => {
+  const { id } = await prisma.$transaction(async (tx) => {
+    const items = await snapshotItems(tx, input.items)
+    return tx.event.create({
+      data: {
+        ...eventFields(input),
+        ...planSchedule(input),
+        customerId: user.userId,
+        items: { create: items },
+        statusHistories: { create: { toStatus: EventStatus.DRAFT, changedById: user.userId } },
+      },
+      select: { id: true },
+    })
+  })
+  return getEvent(id, user, now)
+}
+
+/**
+ * Replaces the event's details and items (owner, in DRAFT, SUBMITTED or REJECTED).
+ * Items get a fresh price snapshot: the customer saw today's prices when saving the form.
+ * @throws 404 if not visible; 403/409 from the state machine; 409 PRODUCT_UNAVAILABLE.
+ */
+export const updateEvent = async (
+  id: string,
+  input: EventInput,
+  user: AccessTokenPayload,
+  now = new Date(),
+) => {
+  await prisma.$transaction(async (tx) => {
+    const event = await lockVisibleEvent(tx, id, user)
+    assertAllowed(EventAction.EDIT, event, user, now)
+    const items = await snapshotItems(tx, input.items)
+
+    await tx.eventProductItem.deleteMany({ where: { eventId: id } })
+    await tx.event.update({
+      where: { id },
+      data: {
+        ...eventFields(input),
+        ...reschedule(event, input),
+        items: { create: items },
+      },
+    })
+  })
+  return getEvent(id, user, now)
+}
+
+/**
+ * Deletes a DRAFT for good (items and history cascade). Other statuses are cancelled instead.
+ * @throws 404 if not visible; 403/409 from the state machine.
+ */
+export const deleteEvent = async (id: string, user: AccessTokenPayload, now = new Date()) => {
+  await prisma.$transaction(async (tx) => {
+    const event = await lockVisibleEvent(tx, id, user)
+    assertAllowed(EventAction.DELETE, event, user, now)
+    await tx.event.delete({ where: { id } })
+  })
+}
+
+/** The fields copied from the form as-is (dates go through the schedule functions). */
+const eventFields = ({ name, location, attendees, budget }: EventInput) => ({
+  name,
+  location,
+  attendees,
+  budget,
+})
+
+/**
+ * Locks the event row until the transaction ends, then reads it fresh. A staff member starting
+ * the review (SUBMITTED → UNDER_REVIEW) waits for this edit, so a customer can't change an event
+ * that is already being reviewed.
+ * @throws 404 if it doesn't exist or `user` may not see it.
+ */
+async function lockVisibleEvent(tx: Db, id: string, user: AccessTokenPayload) {
+  // Visibility first, without a lock: the owner never changes, and strangers mustn't hold locks.
+  const visible = await tx.event.findFirst({
+    where: { AND: [{ id }, visibleTo(user)] },
+    select: { id: true },
+  })
+  if (!visible) throw notFound('Event not found')
+
+  await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`
+  // Read again after the lock: the status may have changed while we waited.
+  const event = await tx.event.findUnique({ where: { id } })
+  if (!event) throw notFound('Event not found')
+  return event
+}
+
+/**
+ * Throws the HTTP error for a refused action, or returns the status it leads to.
+ * FORBIDDEN → 403; WRONG_STATUS → 409 INVALID_STATUS; TOO_EARLY → 409 TOO_EARLY.
+ */
+export function assertAllowed(
+  action: EventAction,
+  event: Parameters<typeof checkAction>[1],
+  user: AccessTokenPayload,
+  now: Date,
+): EventStatus | null {
+  const check = checkAction(action, event, { type: 'USER', ...user }, now)
+  if (check.ok) return check.to
+
+  const verb = action.toLowerCase().replaceAll('_', ' ')
+  switch (check.reason) {
+    case 'FORBIDDEN':
+      throw forbidden(`You can't ${verb} this event`)
+    case 'WRONG_STATUS':
+      throw conflict(`Can't ${verb} an event that is ${event.status}`, 'INVALID_STATUS', {
+        status: event.status,
+      })
+    case 'TOO_EARLY':
+      throw conflict(`Too early to ${verb} this event`, 'TOO_EARLY')
+  }
+}
+
+/**
+ * The items with today's product name and price copied in.
+ * @throws 409 PRODUCT_UNAVAILABLE (details.productIds) if a product is missing or deleted.
+ */
+async function snapshotItems(db: Db, items: EventInput['items']) {
+  const products = await db.product.findMany({
+    where: { id: { in: items.map((item) => item.productId) }, isActive: true },
+    select: { id: true, name: true, unitPrice: true },
+  })
+  const byId = new Map(products.map((product) => [product.id, product]))
+
+  const unavailable = items.filter((item) => !byId.has(item.productId))
+  if (unavailable.length > 0) {
+    throw conflict('Some products are no longer available', 'PRODUCT_UNAVAILABLE', {
+      productIds: unavailable.map((item) => item.productId),
+    })
+  }
+
+  return items.flatMap(({ productId, quantity }) => {
+    const product = byId.get(productId)
+    return product
+      ? [{ productId, quantity, productName: product.name, unitPrice: product.unitPrice }]
+      : []
+  })
 }
