@@ -589,3 +589,10 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - Event ของลูกค้าคนอื่นตอบ 404 (ไม่ใช่ 403) → หน้าแสดง "Event not found" เหมือน id ที่ไม่มีจริง ไม่เผยว่ามีงานนี้อยู่ (IDOR)
 - ยืนยันก่อน Cancel/Delete ด้วย AlertDialog ที่เปิดค้างระหว่างรอ request (ผลผูกกับการกดครั้งนั้น); Submit ไม่ต้องยืนยันเพราะยังแก้/ยกเลิกต่อได้
 - ลบ draft แล้ว `removeQueries` รายละเอียดทิ้ง (refetch ก็ได้แค่ 404) แล้วค่อย invalidate list
+
+## 45. Action ของ Staff (BE-10)
+- ทุก action เป็น function สั้นๆ ที่เรียก `transitionStatus` ผ่าน `act()` แล้วคืนรายละเอียดงานตามมุมมองของผู้กด — ส่วนที่ต่างกันมีแค่ `data` (เช่น `rejectReason`), `note` และ `hook` (start-review ตั้งคนรับผิดชอบ)
+- **สิทธิ์ 2 ชั้น**: `staffOnly` (role) กันลูกค้าตั้งแต่ middleware; state machine ตัดสินว่า Staff คนไหน (คนรับผิดชอบหรือ Admin) — `validateId` ใน routes แค่เช็คว่า `:id` เป็น UUID ไม่เกี่ยวกับสิทธิ์
+- **หยิบงานพร้อมกัน**: Staff 2 คนกด start-review งานเดียวกันพร้อมกัน → `UPDATE ... WHERE status = 'SUBMITTED' AND assigned_staff_id IS NULL` สำเร็จได้แถวเดียว คนหลังได้ 409 `STATUS_CHANGED` (ทดสอบแล้ว) — ไม่มีงานที่มีคนรับผิดชอบ 2 คน
+- start-review ตั้งคนรับผิดชอบใน hook เฉพาะเมื่อยังว่าง: Admin ที่กดเองจะไม่ทับคนที่ Admin มอบหมายไว้ก่อน และงานที่ลูกค้าส่งใหม่หลังถูก reject กลับไปหาคนเดิม (รู้บริบทดีที่สุด)
+- body ของ `return` เป็น optional ทั้งก้อน: POST ที่ไม่มี body ใน Express 5 ได้ `req.body = undefined` → schema แปลงเป็น `{}`

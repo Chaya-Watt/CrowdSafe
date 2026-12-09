@@ -144,8 +144,66 @@ export async function submitEvent(id: string, user: AccessTokenPayload, now = ne
   return { detail: await getEvent(id, user, now), warnings: warnings ?? [] }
 }
 
-/** → CANCELLED. Stock held by an approved event is freed: CANCELLED doesn't reserve. */
-export async function cancelEvent(id: string, user: AccessTokenPayload, now = new Date()) {
-  await transitionStatus(id, EventAction.CANCEL, asActor(user), {}, now)
+/** Runs `action` for a signed-in user and returns the event as they now see it. */
+async function act(
+  id: string,
+  action: EventAction,
+  user: AccessTokenPayload,
+  options: TransitionOptions<unknown> = {},
+  now = new Date(),
+) {
+  await transitionStatus(id, action, asActor(user), options, now)
   return getEvent(id, user, now)
 }
+
+/** → CANCELLED. Stock held by an approved event is freed: CANCELLED doesn't reserve. */
+export const cancelEvent = (id: string, user: AccessTokenPayload, now = new Date()) =>
+  act(id, EventAction.CANCEL, user, {}, now)
+
+/**
+ * SUBMITTED → UNDER_REVIEW. Whoever starts the review becomes responsible for the event,
+ * unless an admin already assigned someone.
+ */
+export const startReview = (id: string, user: AccessTokenPayload, now = new Date()) =>
+  act(
+    id,
+    EventAction.START_REVIEW,
+    user,
+    {
+      hook: async (tx, event) => {
+        if (event.assignedStaffId) return
+        await tx.event.update({ where: { id }, data: { assignedStaffId: user.userId } })
+      },
+    },
+    now,
+  )
+
+/** UNDER_REVIEW → REJECTED. The reason is shown to the customer and kept in the history. */
+export const rejectEvent = (
+  id: string,
+  reason: string,
+  user: AccessTokenPayload,
+  now = new Date(),
+) => act(id, EventAction.REJECT, user, { data: { rejectReason: reason }, note: reason }, now)
+
+/** AWAITING_RETURN or OVERDUE → RETURNED: the stock is free again. */
+export const returnEvent = (
+  id: string,
+  note: string | undefined,
+  user: AccessTokenPayload,
+  now = new Date(),
+) => act(id, EventAction.RETURN, user, { note }, now)
+
+/** Actions with no input or side work: the state machine decides everything. */
+export type PlainAction =
+  | typeof EventAction.PREPARE
+  | typeof EventAction.DEPLOY
+  | typeof EventAction.AWAIT_RETURN
+  | typeof EventAction.MARK_OVERDUE
+
+export const runPlainAction = (
+  id: string,
+  action: PlainAction,
+  user: AccessTokenPayload,
+  now = new Date(),
+) => act(id, action, user, {}, now)

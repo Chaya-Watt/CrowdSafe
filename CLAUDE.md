@@ -309,8 +309,15 @@ frontend/src/
   - [x] FE-11: `/my-events/[id]` (`<EventDetailView>` + `<EventActions>` ปุ่มตาม `allowedActions`: Edit / Submit / Cancel / Delete draft) + เหตุผลที่ถูก reject, คำเตือนสินค้าที่ถูกลบ, คำอธิบายเมื่อ submit ไม่ได้เพราะเลยวันเตรียม, history
   - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
-  - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
-  - [ ] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้
+  - [x] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
+  - [x] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้
+  - [x] ตัดสินใจ: Staff ปรับ `prepDays` ได้ถึงก่อน PREPARING (หลังจากนั้นเริ่มเตรียมแล้ว) ส่วน `returnDueAt` ปรับได้ SUBMITTED–DEPLOYED ตาม `RULES`
+  - [x] BE-10: start-review (ผู้กดเป็นคนรับผิดชอบ ถ้ายังไม่มี — Admin กดไม่ทับคนเดิม; ส่งใหม่หลัง reject ยังเป็นคนเดิม), reject (บังคับ `reason` → `rejectReason` + note ของ history), prepare, deploy, await-return, mark-overdue, return (`note?`)
+  - [ ] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
+  - [ ] BE-12: `PATCH /events/:id/schedule`, `PATCH /events/:id/assignee`, `GET /users/staff`
+  - [ ] BE-13: filter list ของ Staff (`assignee`, `from`, `to`, `q`)
+  - [ ] BE-14: cron (node-cron) — status sweep ด้วย `SYSTEM_ACTOR` + ลบ refresh token ที่หมดอายุ
+  - [ ] FE-12: `/manage/events` · FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog)
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
   - [ ] TODO (deploy): ตั้ง env `BACKEND_URL` ของ FE **ก่อน build** (rewrites ถูกคำนวณตอน build; ถ้าไม่ตั้งจะชี้ `localhost:4000` แล้ว `/api/*` ได้ 500)

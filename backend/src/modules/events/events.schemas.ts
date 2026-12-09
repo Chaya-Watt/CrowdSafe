@@ -65,5 +65,19 @@ export const createEventSchema = { body: eventBody }
 /** The form sends every field, and items replace the old list (dates must come together). */
 export const updateEventSchema = { params: eventIdSchema.params, body: eventBody }
 
+export const rejectEventSchema = {
+  params: eventIdSchema.params,
+  body: z.object({ reason: z.string().trim().min(1, 'A reason is required').max(1000) }),
+}
+
+// The note is optional, and so is the whole body (a bare POST arrives with none).
+export const returnEventSchema = {
+  params: eventIdSchema.params,
+  body: z
+    .object({ note: z.string().trim().max(1000).optional() })
+    .optional()
+    .transform((body) => body ?? {}),
+}
+
 export type ListEventsQuery = z.output<typeof listEventsSchema.query>
 export type EventInput = z.output<typeof eventBody>

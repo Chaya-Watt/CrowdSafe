@@ -1,11 +1,14 @@
 import type { RequestHandler } from 'express'
 import { getAuthUser } from '../../middlewares/auth.js'
 import { getValidated } from '../../middlewares/validate.js'
+import { EventAction } from './domain/status-machine.js'
 import { toEventDetailDto, toEventSummaryDto } from './events.dto.js'
 import {
   createEventSchema,
   eventIdSchema,
   listEventsSchema,
+  rejectEventSchema,
+  returnEventSchema,
   updateEventSchema,
 } from './events.schemas.js'
 import * as eventsService from './events.service.js'
@@ -63,3 +66,38 @@ export const cancel: RequestHandler = async (req, res) => {
   const detail = await eventsTransitions.cancelEvent(params.id, getAuthUser(req))
   res.json({ data: toEventDetailDto(detail) })
 }
+
+// POST /api/events/:id/start-review
+export const startReview: RequestHandler = async (req, res) => {
+  const { params } = getValidated(req, eventIdSchema)
+  const detail = await eventsTransitions.startReview(params.id, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}
+
+// POST /api/events/:id/reject
+export const reject: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated(req, rejectEventSchema)
+  const detail = await eventsTransitions.rejectEvent(params.id, body.reason, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}
+
+// POST /api/events/:id/return
+export const markReturned: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated(req, returnEventSchema)
+  const detail = await eventsTransitions.returnEvent(params.id, body.note, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}
+
+const plainAction =
+  (action: eventsTransitions.PlainAction): RequestHandler =>
+  async (req, res) => {
+    const { params } = getValidated(req, eventIdSchema)
+    const detail = await eventsTransitions.runPlainAction(params.id, action, getAuthUser(req))
+    res.json({ data: toEventDetailDto(detail) })
+  }
+
+// POST /api/events/:id/{prepare,deploy,await-return,mark-overdue}
+export const prepare = plainAction(EventAction.PREPARE)
+export const deploy = plainAction(EventAction.DEPLOY)
+export const awaitReturn = plainAction(EventAction.AWAIT_RETURN)
+export const markOverdue = plainAction(EventAction.MARK_OVERDUE)

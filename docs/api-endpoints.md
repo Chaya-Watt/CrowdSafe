@@ -122,14 +122,14 @@ backend คำนวณจาก **สถานะปัจจุบัน + rol
 |---|---|---|---|---|
 | POST | `/events/:id/submit` | C (เจ้าของ) | DRAFT, REJECTED → SUBMITTED | **ทำได้จนถึง `prepareStartAt`** (เลยแล้ว → 409 `TOO_LATE` ให้แก้วันก่อน) · ล็อกแถว Product (เรียง id) แล้วเช็ค `isActive` → ถูกลบ → 409 `PRODUCT_UNAVAILABLE` (rollback ทั้งหมด) · snapshot ชื่อ/ราคาใหม่ · ล้าง `rejectReason` · ของไม่พอ**ไม่บล็อก** → `{ data, warnings: [{ productId, productName, requested, available }] }` |
 | POST | `/events/:id/cancel` | C (เจ้าของ) | DRAFT, SUBMITTED, UNDER_REVIEW, REJECTED, APPROVED → CANCELLED | ถ้าเคย APPROVED ของจะถูกปล่อยคืนเอง (CANCELLED ไม่ใช่สถานะจอง) → `{ data }` |
-| POST | `/events/:id/start-review` | S, A | SUBMITTED → UNDER_REVIEW | ตั้ง `assignedStaffId = ผู้กด` |
+| POST | `/events/:id/start-review` | S, A | SUBMITTED → UNDER_REVIEW | Staff: เฉพาะงานที่ยังไม่มีคนรับ หรือตัวเองรับอยู่ (คนอื่นรับแล้ว → 403) · ตั้ง `assignedStaffId = ผู้กด` **ถ้ายังไม่มีคนรับ** (Admin กดไม่ทับคนเดิม; งานที่ส่งใหม่หลัง reject ยังเป็นคนเดิม) · กดพร้อมกัน → คนหลัง 409 `STATUS_CHANGED` |
 | POST | `/events/:id/approve` | S (คนรับผิดชอบ), A | UNDER_REVIEW → APPROVED | **transaction + `SELECT ... FOR UPDATE` บน products (เรียงตาม id)** · ของไม่พอ → 409 `INSUFFICIENT_STOCK` |
-| POST | `/events/:id/reject` | S (คนรับผิดชอบ), A | UNDER_REVIEW → REJECTED | body `{ reason }` **บังคับ** → เก็บใน `rejectReason` และ `note` ของ history |
-| POST | `/events/:id/prepare` | S (คนรับผิดชอบ), A | APPROVED → PREPARING | |
+| POST | `/events/:id/reject` | S (คนรับผิดชอบ), A | UNDER_REVIEW → REJECTED | body `{ reason }` **บังคับ** (ว่าง → 400) → เก็บใน `rejectReason` (ลูกค้าเห็น; ล้างเมื่อส่งใหม่) และ `note` ของ history |
+| POST | `/events/:id/prepare` | S (คนรับผิดชอบ), A | APPROVED → PREPARING | ก่อน `prepareStartAt` → 409 `TOO_EARLY` (ของอาจยังอยู่กับงานอื่น) |
 | POST | `/events/:id/deploy` | S (คนรับผิดชอบ), A | PREPARING → DEPLOYED | |
 | POST | `/events/:id/await-return` | S (คนรับผิดชอบ), A | DEPLOYED → AWAITING_RETURN | ปุ่ม manual (cron ทำให้อัตโนมัติเมื่อเลย `endAt`) |
-| POST | `/events/:id/mark-overdue` | S (คนรับผิดชอบ), A | AWAITING_RETURN → OVERDUE | ปุ่ม manual (cron ทำให้อัตโนมัติเมื่อเลย `returnDueAt`) |
-| POST | `/events/:id/return` | S (คนรับผิดชอบ), A | AWAITING_RETURN, OVERDUE → RETURNED | body `{ note? }` |
+| POST | `/events/:id/mark-overdue` | S (คนรับผิดชอบ), A | AWAITING_RETURN → OVERDUE | ก่อน `returnDueAt` → 409 `TOO_EARLY` · ปุ่ม manual (cron ทำให้อัตโนมัติเมื่อเลย `returnDueAt`) |
+| POST | `/events/:id/return` | S (คนรับผิดชอบ), A | AWAITING_RETURN, OVERDUE → RETURNED | body `{ note? }` (ไม่ส่ง body ก็ได้) → note ของ history |
 
 > เลือก endpoint แยกตาม action แทน `POST /events/:id/transitions { to }` เพราะแต่ละ action มี body และกฎต่างกัน (เช่น reject ต้องมี reason) ทำให้ validate ด้วย Zod ได้ชัดเจน และอ่าน log ง่าย
 

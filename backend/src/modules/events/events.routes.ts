@@ -8,6 +8,8 @@ import {
   createEventSchema,
   eventIdSchema,
   listEventsSchema,
+  rejectEventSchema,
+  returnEventSchema,
   updateEventSchema,
 } from './events.schemas.js'
 
@@ -18,6 +20,8 @@ eventsRouter.use(auth)
 
 // The event form is customers only. The state machine also checks ownership and status.
 const customerOnly = requireRole(UserRole.CUSTOMER)
+// Review and delivery. The state machine narrows it further (the assignee or an admin).
+const staffOnly = requireRole(UserRole.STAFF, UserRole.ADMIN)
 
 // Every role may read: the service limits what each user sees (customers: their own).
 eventsRouter.get('/', validate(listEventsSchema), eventsController.list)
@@ -29,3 +33,18 @@ eventsRouter.delete('/:id', customerOnly, validate(eventIdSchema), eventsControl
 // Status actions: each calls transitionStatus, which checks the state machine.
 eventsRouter.post('/:id/submit', customerOnly, validate(eventIdSchema), eventsController.submit)
 eventsRouter.post('/:id/cancel', customerOnly, validate(eventIdSchema), eventsController.cancel)
+
+// Only checks that :id is a UUID. Who may act is staffOnly plus the state machine.
+const validateId = validate(eventIdSchema)
+eventsRouter.post('/:id/start-review', staffOnly, validateId, eventsController.startReview)
+eventsRouter.post('/:id/reject', staffOnly, validate(rejectEventSchema), eventsController.reject)
+eventsRouter.post('/:id/prepare', staffOnly, validateId, eventsController.prepare)
+eventsRouter.post('/:id/deploy', staffOnly, validateId, eventsController.deploy)
+eventsRouter.post('/:id/await-return', staffOnly, validateId, eventsController.awaitReturn)
+eventsRouter.post('/:id/mark-overdue', staffOnly, validateId, eventsController.markOverdue)
+eventsRouter.post(
+  '/:id/return',
+  staffOnly,
+  validate(returnEventSchema),
+  eventsController.markReturned,
+)
