@@ -1,25 +1,16 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Pagination, readPage } from '@/components/pagination'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { formatDateTime, formatMoney } from '@/lib/format'
 import { getErrorMessage } from '@/lib/form-errors'
 import { cn } from '@/lib/utils'
 import { useEvents } from '../queries'
 import { EventStatus, type EventStatusValue } from '../types'
 import { EventListSkeleton } from './event-list-skeleton'
-import { EventStatusBadge, statusLabel } from './event-status-badge'
+import { statusLabel } from './event-status-badge'
+import { EventTable } from './event-table'
 
 const PAGE_SIZE = 10
 const STATUSES = Object.values(EventStatus)
@@ -105,40 +96,7 @@ export function EventList() {
               )}
               aria-busy={isPlaceholderData}
             >
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Event</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Starts</TableHead>
-                    <TableHead className="text-right">Items</TableHead>
-                    <TableHead className="text-right">Total cost</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.data.map((event) => (
-                    <TableRow key={event.id}>
-                      <TableCell>
-                        <Link
-                          href={`/my-events/${event.id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {event.name}
-                        </Link>
-                        <div className="text-xs text-muted-foreground">{event.location}</div>
-                      </TableCell>
-                      <TableCell>
-                        <EventStatusBadge status={event.status} />
-                      </TableCell>
-                      <TableCell>{formatDateTime(event.startAt)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{event.itemCount}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatMoney(event.totalCost)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <EventTable events={data.data} hrefFor={(id) => `/my-events/${id}`} />
             </div>
             <Pagination
               page={filters.page}

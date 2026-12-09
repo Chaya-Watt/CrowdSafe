@@ -22,6 +22,14 @@ export function bangkokLocalToIso(local: string): string {
   return new Date(bangkokLocalToMs(local)).toISOString()
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** "2026-12-20" (a date input) → the ISO instant of that Bangkok midnight, `addDays` later. */
+export function bangkokDateToIso(date: string, addDays = 0): string | undefined {
+  const ms = bangkokLocalToMs(`${date}T00:00`)
+  return Number.isNaN(ms) ? undefined : new Date(ms + addDays * DAY_MS).toISOString()
+}
+
 /** ISO string or epoch ms → "2026-12-20T18:00", the Bangkok wall time for a datetime-local input. */
 export function isoToBangkokLocal(instant: string | number): string {
   const ms = typeof instant === 'number' ? instant : Date.parse(instant)

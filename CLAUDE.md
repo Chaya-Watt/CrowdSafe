@@ -317,10 +317,11 @@ frontend/src/
   - [x] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
   - [x] BE-12: `PATCH /events/:id/schedule` (สถานะจองจริง → ล็อก Product + เช็คของใหม่), `PATCH /events/:id/assignee` (Admin), `GET /users/staff`; ข้อความ error ต่อ action (`ACTION_PHRASES`)
   - [x] BE-13: filter list ของ Staff (`assignee=me|unassigned|<id>`, `from`/`to` = วันงานทับช่วง, `q` ชื่องาน/สถานที่/ชื่อลูกค้า) + แถวมี `customer`, `assignedStaff`
-  - [ ] BE-14: cron (node-cron) — status sweep ด้วย `SYSTEM_ACTOR` + ลบ refresh token ที่หมดอายุ
-  - [ ] FE-12: `/manage/events` · FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog)
-  - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
+  - [x] FE-12: `/manage/events` คิวงาน — filter สถานะ / คนรับผิดชอบ (ฉัน, ยังไม่มีคนรับ, รายคนจาก `useStaff`) / ช่วงวัน (`<input type="date">` วันไทย นับรวมวันสุดท้าย → `bangkokDateToIso`) / ค้นหา ทั้งหมดใน URL; `<EventTable>` ใช้ร่วมกับ `/my-events` (`staffView` เพิ่มคอลัมน์ลูกค้า + คนรับผิดชอบ)
+  - [ ] FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog reject / ปรับวัน + เปลี่ยนคนรับผิดชอบ)
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
+  - [ ] BE-14 (ย้ายมาจาก Step 5): cron ด้วย `node-cron@4.6.0` — status sweep (DEPLOYED เลย `endAt` → AWAITING_RETURN, AWAITING_RETURN เลย `returnDueAt` → OVERDUE) ผ่าน `transitionStatus` ด้วย `SYSTEM_ACTOR` + endpoint `/internal/cron/status-sweep` (secret) สำหรับ free tier ที่ server หลับ — ไม่ทำก็ไม่กระทบการจอง (`peakReserved` นับของที่ยังไม่คืนถึง ∞ อยู่แล้ว) Staff กดเองได้
+  - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
   - [ ] TODO (deploy): ตั้ง env `BACKEND_URL` ของ FE **ก่อน build** (rewrites ถูกคำนวณตอน build; ถ้าไม่ตั้งจะชี้ `localhost:4000` แล้ว `/api/*` ได้ 500)
   - [ ] TODO (deploy): request ผ่าน proxy 2 ชั้น (Vercel rewrites + Render) → ตั้ง `trust proxy` = 2 แล้วเช็คว่า `req.ip` เป็น IP จริงของผู้ใช้ (rate limit ขึ้นกับค่านี้)
 

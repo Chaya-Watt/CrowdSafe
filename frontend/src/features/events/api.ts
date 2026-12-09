@@ -4,10 +4,12 @@ import type { EventDetail, EventInput, EventListParams, EventSummary, StockWarni
 export function listEvents({
   page,
   pageSize,
-  status,
+  ...filters
 }: EventListParams): Promise<PaginatedResponse<EventSummary>> {
   const search = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-  if (status) search.set('status', status)
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) search.set(key, value)
+  }
   return apiFetch(`/api/events?${search}`)
 }
 

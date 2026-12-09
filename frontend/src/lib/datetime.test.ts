@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { bangkokLocalToIso, bangkokLocalToMs, isoToBangkokLocal } from './datetime'
+import {
+  bangkokDateToIso,
+  bangkokLocalToIso,
+  bangkokLocalToMs,
+  isoToBangkokLocal,
+} from './datetime'
 
 describe('bangkokLocalToIso', () => {
   it('reads the input as Bangkok time (UTC+7)', () => {
@@ -35,5 +40,20 @@ describe('isoToBangkokLocal', () => {
 
   it('round-trips with bangkokLocalToIso', () => {
     expect(isoToBangkokLocal(bangkokLocalToIso('2027-01-08T17:00'))).toBe('2027-01-08T17:00')
+  })
+})
+
+describe('bangkokDateToIso', () => {
+  it('is Bangkok midnight of that date', () => {
+    expect(bangkokDateToIso('2026-12-20')).toBe('2026-12-19T17:00:00.000Z')
+  })
+
+  it('adds whole days (the next midnight closes an inclusive range)', () => {
+    expect(bangkokDateToIso('2026-12-31', 1)).toBe('2026-12-31T17:00:00.000Z')
+  })
+
+  it('is undefined for a date that is not one', () => {
+    expect(bangkokDateToIso('')).toBeUndefined()
+    expect(bangkokDateToIso('2026-02-30')).toBeUndefined()
   })
 })

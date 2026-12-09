@@ -39,6 +39,8 @@ export const EventAction = {
 
 export type EventActionValue = (typeof EventAction)[keyof typeof EventAction]
 
+export type UserRef = { id: string; name: string }
+
 /** A row of GET /api/events. */
 export type EventSummary = {
   id: string
@@ -51,6 +53,9 @@ export type EventSummary = {
   budget: string
   totalCost: string
   itemCount: number
+  customer: UserRef
+  /** null = nobody has picked the request up yet. */
+  assignedStaff: UserRef | null
   createdAt: string
   updatedAt: string
 }
@@ -66,8 +71,6 @@ export type EventItem = {
   productActive: boolean
 }
 
-export type UserRef = { id: string; name: string }
-
 export type StatusHistory = {
   id: string
   /** null = the event was created. */
@@ -80,14 +83,13 @@ export type StatusHistory = {
 }
 
 /** GET /api/events/:id */
-export type EventDetail = Omit<EventSummary, 'itemCount'> & {
+export type EventDetail = Omit<EventSummary, 'itemCount' | 'customer'> & {
   rejectReason: string | null
   /** Equipment is reserved from prepareStartAt to returnDueAt. */
   prepareStartAt: string
   returnDueAt: string
   prepDays: number
   customer: UserRef & { email: string }
-  assignedStaff: UserRef | null
   items: EventItem[]
   statusHistories: StatusHistory[]
   allowedActions: EventActionValue[]
@@ -105,10 +107,18 @@ export type EventInput = {
   items: { productId: string; quantity: number }[]
 }
 
+/** Staff queue only: whose events. A staff id, or one of these. */
+export type AssigneeFilter = 'me' | 'unassigned' | (string & {})
+
 export type EventListParams = {
   page: number
   pageSize: number
   status?: EventStatusValue
+  assignee?: AssigneeFilter
+  /** ISO instants: events whose dates overlap [from, to). */
+  from?: string
+  to?: string
+  q?: string
 }
 
 /** Submit doesn't block on short stock: staff decide at approval. */
