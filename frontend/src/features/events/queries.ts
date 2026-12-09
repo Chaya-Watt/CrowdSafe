@@ -41,6 +41,8 @@ export function useEvent(id: string) {
 
 // Events change product availability too (cancelling an approved event frees stock).
 // Not awaited: the caller navigates or re-renders, and active queries refetch on their own.
+// Mutations on an existing event invalidate onSettled, not onSuccess: a 409 (someone changed the
+// status first, too late to submit) means the page is stale, so it must refetch on errors too.
 function invalidateEvents(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: eventKeys.all })
   void queryClient.invalidateQueries({ queryKey: productKeys.all })
@@ -55,7 +57,7 @@ export function useUpdateEvent() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: EventInput }) => updateEvent(id, input),
-    onSuccess: () => invalidateEvents(queryClient),
+    onSettled: () => invalidateEvents(queryClient),
   })
 }
 
@@ -66,17 +68,17 @@ export function useDeleteEvent() {
     onSuccess: (_, id) => {
       // Drop the detail instead of refetching it: it would only 404 now.
       queryClient.removeQueries({ queryKey: eventKeys.detail(id) })
-      invalidateEvents(queryClient)
     },
+    onSettled: () => invalidateEvents(queryClient),
   })
 }
 
 export function useSubmitEvent() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: submitEvent, onSuccess: () => invalidateEvents(queryClient) })
+  return useMutation({ mutationFn: submitEvent, onSettled: () => invalidateEvents(queryClient) })
 }
 
 export function useCancelEvent() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: cancelEvent, onSuccess: () => invalidateEvents(queryClient) })
+  return useMutation({ mutationFn: cancelEvent, onSettled: () => invalidateEvents(queryClient) })
 }
