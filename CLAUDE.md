@@ -297,7 +297,7 @@ frontend/src/
 - [x] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
   - [x] BE-5: domain `status-machine.ts` (state machine ครบทุกสถานะ + `allowedActions`) + `schedule.ts` + unit test
-  - [ ] BE-6: `GET /products/availability` (ประกาศก่อน `/:id`)
+  - [x] BE-6: `GET /products/availability` (ประกาศก่อน `/:id`)
   - [ ] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
   - [ ] BE-8: `POST`/`PATCH`/`DELETE /events` — ตอนแก้ล็อกแถว Event (`FOR UPDATE`) ก่อนเช็คสถานะ กันชนกับ start-review
   - [ ] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { moneyString } from '../../lib/money.js'
 import { paginationQuery } from '../../lib/pagination.js'
+import { MAX_PREP_DAYS } from '../events/domain/schedule.js'
 
 export const listProductsSchema = {
   query: z.object({
@@ -9,6 +10,27 @@ export const listProductsSchema = {
     // "true"/"false" (also 1/0, yes/no) → boolean. Admin only; checked in the service.
     includeInactive: z.stringbool().default(false),
   }),
+}
+
+// ISO 8601 with a timezone (e.g. "2026-12-20T11:00:00.000Z"), so the instant is never guessed.
+const isoInstant = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
+
+export const availabilitySchema = {
+  query: z
+    .object({
+      startAt: isoInstant,
+      endAt: isoInstant,
+      // Not z.coerce.number(): it reads an empty "prepDays=" as 0 instead of rejecting it.
+      prepDays: z
+        .string()
+        .regex(/^\d+$/, 'Must be a whole number')
+        .transform(Number)
+        .pipe(z.number().max(MAX_PREP_DAYS)),
+    })
+    .refine((query) => query.endAt > query.startAt, {
+      message: 'Must be after startAt',
+      path: ['endAt'],
+    }),
 }
 
 export const productIdSchema = {
@@ -43,5 +65,6 @@ export const updateProductSchema = {
 }
 
 export type ListProductsQuery = z.output<typeof listProductsSchema.query>
+export type AvailabilityQuery = z.output<typeof availabilitySchema.query>
 export type CreateProductInput = z.output<typeof createProductSchema.body>
 export type UpdateProductInput = z.output<typeof updateProductSchema.body>

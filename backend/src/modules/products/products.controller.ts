@@ -3,6 +3,7 @@ import { getAuthUser } from '../../middlewares/auth.js'
 import { getValidated } from '../../middlewares/validate.js'
 import { toProductDto, toProductEventDto } from './products.dto.js'
 import {
+  availabilitySchema,
   createProductSchema,
   listProductsSchema,
   productIdSchema,
@@ -19,6 +20,14 @@ export const list: RequestHandler = async (req, res) => {
     data: items.map(toProductDto),
     meta: { page: query.page, pageSize: query.pageSize, total },
   })
+}
+
+// GET /api/products/availability
+export const availability: RequestHandler = async (req, res) => {
+  const { query } = getValidated(req, availabilitySchema)
+  const { availability, window } = await productsService.getAvailability(query)
+  // meta = the reservation window the numbers were computed for, so the form can show it.
+  res.json({ data: availability, meta: window })
 }
 
 // GET /api/products/:id

@@ -53,7 +53,7 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
 | GET | `/products` | C, S, A | แบ่งหน้า (`pageSize` ค่าเริ่มต้น 20 สูงสุด 100) เรียงตามชื่อ + id; ค้นหาชื่อ `?q=` (ไม่สนตัวพิมพ์เล็กใหญ่); เห็นเฉพาะ `isActive = true` — A ใส่ `?includeInactive=true` ได้ (role อื่น → 403) |
-| GET | `/products/availability?from=&to=` | C, S, A | จำนวนว่างของแต่ละสินค้าในช่วงเวลา — **เพื่อ UX ในฟอร์มเท่านั้น ไม่ได้รับประกันการจอง** |
+| GET | `/products/availability?startAt=&endAt=&prepDays=` | C, S, A | จำนวนว่างของสินค้า active ทุกตัวสำหรับงานที่มีวันเวลานี้ — **เพื่อ UX ในฟอร์มเท่านั้น ไม่ได้รับประกันการจอง** · บังคับครบ 3 ค่า: `startAt`/`endAt` เป็น ISO 8601 ที่มี timezone (`Z` หรือ `+07:00`), `endAt > startAt`, `prepDays` 0–30 · backend คำนวณช่วงจอง (`startAt − prepDays` → `endAt + 5 วัน`) เอง · → `{ data: [{ productId, available }], meta: { from, to } }` (`meta` = ช่วงจองที่ใช้คำนวณ) เรียงตามชื่อ + id ไม่แบ่งหน้า |
 | GET | `/products/:id` | A | รายละเอียด (รวมสินค้าที่ลบแล้ว เพื่อกู้คืนได้) + `events`: งานที่ใช้สินค้านี้ในสถานะ SUBMITTED–OVERDUE (ชุดเดียวกับที่ห้ามลบ) + `reservedPeak`: จำนวนที่ถูกจองพร้อมกันสูงสุดตั้งแต่ตอนนี้ = stock ต่ำสุดที่ตั้งได้ |
 | POST | `/products` | A | `{ name, totalStock, unitPrice, imageUrl? }` → 201; `totalStock` เป็น number (ไม่รับ string), `unitPrice` เป็น string เงิน, `imageUrl` ต้องเป็น `https://` |
 | PATCH | `/products/:id` | A | แก้บาง field (ต้องมีอย่างน้อย 1); ถ้ามี `totalStock` → transaction + `FOR UPDATE` แถวสินค้า แล้วห้ามต่ำกว่า `reservedPeak` → 409 `STOCK_BELOW_RESERVED` (`details.reservedPeak`); `imageUrl: null` = ลบรูป; **กู้คืน** = `{ "isActive": true }` (รับแค่ `true` — ปิดต้องผ่าน DELETE ที่เช็คการใช้งาน) |
