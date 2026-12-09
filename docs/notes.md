@@ -430,4 +430,16 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **ออกแบบให้เรียกผิดไม่ได้**: export แค่ `peakReserved(items, window, now)` ที่รับ `Date` ในชื่อเดียวกับคอลัมน์ แล้วกรองสถานะ + ใช้กฎ ∞ + แปลงเป็นตัวเลขข้างในเอง ส่วน `overlaps` / `reservationRange` / `sweepPeak` เป็นฟังก์ชันภายใน → service จะลืมเรียก `reservationRange` หรือลืมกรอง CANCELLED ไม่ได้ (เดิมรับ `{start, end}` เป็นตัวเลข ใครส่งอะไรมาก็ได้ และ test ก็ยังผ่าน)
   - test เรียกผ่าน public function เท่านั้น = ทดสอบเส้นทางเดียวกับที่ service ใช้จริง; helper `item(1, 10, 2)` แปลงเลขวันเป็น `Date` ให้ยังอ่านเป็น timeline ได้
 - `Math.max(r.start, window.start)` / `Math.min(r.end, window.end)` = ตัดการจองให้เหลือเฉพาะส่วนที่ทับ window (intersection) → อ่านแล้วเห็นชัดว่า "นับเฉพาะใน window"
+- (ดูข้อ 31 สำหรับการใช้งานจริงใน `GET /products/:id`)
 - ผล mutation testing แบบทำมือ: กลับลำดับคืน/รับ → test พัง, ไม่ใช้ ∞ → test พัง, ลืมกรองสถานะ → test พัง, window ไม่มีวันจบกลายเป็น 0 → test พัง, **ลบการตัดหัว → test ยังผ่าน** ซึ่งไม่ใช่ test ขาด แต่เป็น *equivalent mutant* (โค้ดเปลี่ยนแต่ผลเท่าเดิมทุกกรณี): การจองที่ผ่าน `overlaps` ยังถือของอยู่ตอนต้น window ทุกตัว → จำนวนก่อน window ไม่มีทางเกินจำนวนตอนต้น window; เก็บการตัดไว้เพื่อให้อ่านเข้าใจง่าย ไม่ใช่เพราะจำเป็นต่อความถูกต้อง
+
+## 31. อ่านรายการสินค้า (`GET /products`, `GET /products/:id`)
+- **Offset pagination**: `page` นับจาก 1 (ตรงกับที่ผู้ใช้เห็น) แต่ `skip` นับแถวจาก 0 → `skip = (page − 1) × pageSize` → SQL `LIMIT pageSize OFFSET skip`; หน้าที่เกินจำนวนได้ `data: []` ไม่ใช่ error
+  - `pageSize` สูงสุด 100: กันไม่ให้ request เดียวดึงทั้งตาราง
+  - `orderBy` ต้องมี `id` ปิดท้าย: สินค้าชื่อซ้ำกันจะเรียงไม่แน่นอน → ข้ามหน้าแล้วซ้ำหรือหาย
+  - `findMany` กับ `count` ยิงพร้อมกันด้วย `Promise.all` (ไม่ใช่ transaction) — มีโอกาสที่ total คลาดถ้ามีคนเพิ่มสินค้าระหว่างนั้น ยอมรับได้สำหรับหน้า list
+- `includeInactive=true` จาก role อื่น → **403** ไม่เงียบเฉย: ผู้เรียกรู้ตัวทันทีว่าขอสิ่งที่ไม่มีสิทธิ์ (debug ง่ายกว่าได้ผลลัพธ์ที่ไม่ตรงกับที่ขอ)
+- `z.stringbool()` (Zod 4): แปลง query string `"true"/"false"/"1"/"0"` เป็น boolean — query string เป็น string เสมอ `z.boolean()` ใช้ไม่ได้ และ `z.coerce.boolean()` แปลง `"false"` เป็น `true` (string ไม่ว่าง = truthy) ← กับดัก
+- **`reservedPeak`** ในหน้ารายละเอียด = `peakReserved(งานที่ใช้สินค้านี้, { from: now, to: null }, now)` = stock ต่ำสุดที่ Admin ตั้งได้ → UI บอกล่วงหน้าแทนที่จะให้ลองแล้วเจอ 409
+  - ส่งงานทุกสถานะในรายการ (SUBMITTED–OVERDUE) เข้าไปได้เลย เพราะ `peakReserved` กรองสถานะเอง (ผลของการออกแบบในข้อ 30)
+- **DTO แบนข้อมูลที่ join มา**: Prisma คืน `{ quantity, event: { … } }` → `toProductEventDto` แปลงเป็น `{ id, name, status, …, quantity }` และเลือก field เอง → ถ้าใครเปลี่ยน query เป็น `include: { event: true }` คอลัมน์อย่าง `budget`, `customerId` ก็ไม่หลุดออกไป

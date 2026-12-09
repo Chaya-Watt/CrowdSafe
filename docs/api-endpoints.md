@@ -52,12 +52,25 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
-| GET | `/products` | C, S, A | C เห็นเฉพาะ `isActive = true`; A ใส่ `?includeInactive=true` ได้; ค้นหา `?q=` |
+| GET | `/products` | C, S, A | แบ่งหน้า (`pageSize` ค่าเริ่มต้น 20 สูงสุด 100) เรียงตามชื่อ + id; ค้นหาชื่อ `?q=` (ไม่สนตัวพิมพ์เล็กใหญ่); เห็นเฉพาะ `isActive = true` — A ใส่ `?includeInactive=true` ได้ (role อื่น → 403) |
 | GET | `/products/availability?from=&to=` | C, S, A | จำนวนว่างของแต่ละสินค้าในช่วงเวลา — **เพื่อ UX ในฟอร์มเท่านั้น ไม่ได้รับประกันการจอง** |
-| GET | `/products/:id` | A | รายละเอียด + งานที่จองสินค้านี้อยู่ (สถานะจองจริง) |
+| GET | `/products/:id` | A | รายละเอียด (รวมสินค้าที่ลบแล้ว เพื่อกู้คืนได้) + `events`: งานที่ใช้สินค้านี้ในสถานะ SUBMITTED–OVERDUE (ชุดเดียวกับที่ห้ามลบ) + `reservedPeak`: จำนวนที่ถูกจองพร้อมกันสูงสุดตั้งแต่ตอนนี้ = stock ต่ำสุดที่ตั้งได้ |
 | POST | `/products` | A | `{ name, totalStock, unitPrice, imageUrl? }` |
 | PATCH | `/products/:id` | A | แก้ข้อมูล; ถ้าลด `totalStock` → transaction + `FOR UPDATE` ห้ามต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคต (409) |
 | DELETE | `/products/:id` | A | soft delete (`isActive = false`); 409 ถ้ามี Event สถานะ SUBMITTED–OVERDUE ใช้อยู่ |
+
+ตัวอย่าง `GET /products/:id`:
+```json
+{ "data": {
+    "id": "…", "name": "AI CCTV Camera Kit (4 cameras + edge box)", "totalStock": 10,
+    "unitPrice": "45000.00", "isActive": true, "imageUrl": null, "createdAt": "…", "updatedAt": "…",
+    "reservedPeak": 4,
+    "events": [
+      { "id": "…", "name": "Pattaya Music Festival", "status": "DEPLOYED", "quantity": 3,
+        "prepareStartAt": "…", "startAt": "…", "endAt": "…", "returnDueAt": "…" }
+    ]
+} }
+```
 
 ## Events — ข้อมูล
 

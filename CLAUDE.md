@@ -220,9 +220,14 @@ backend/src/
 - Express 5: `req.query` อ่านอย่างเดียว → validate middleware เก็บค่าที่ parse แล้วไว้ที่ `req.validated` (type ประกาศใน `src/types/express.d.ts`); async error ไม่ต้อง try/catch
 - Validation: schema ต่อ endpoint เป็น object `{ body?, params?, query? }` ใน `<feature>.schemas.ts` → route ใส่ `validate(schema)` **เสมอ** (เป็น middleware เพื่อให้ input ผิดไม่ถึง controller เลย) และ controller อ่านด้วย `getValidated(req, schema)` เท่านั้น — ห้ามอ่าน `req.body`/`req.query` ดิบ (ยังไม่ trim/lowercase/แปลงชนิด); ลืมใส่ `validate()` → `getValidated` throw ทันที
 - Auth: route ที่ต้อง login ใส่ `auth` (+ `requireRole(UserRole.STAFF, ...)` ถ้าจำกัด role) → controller อ่านผู้ใช้ด้วย `getAuthUser(req)` (`{ userId, role }`) เท่านั้น — ลืมใส่ `auth` → throw ทันที; ownership/assignee เช็คใน service
+  - router ที่**ทุกเส้น**ต้อง login (products, events): ใส่ `router.use(auth)` เป็นบรรทัดแรกในไฟล์ `*.routes.ts` ของฟีเจอร์ (ไม่ใส่ตอน mount ใน `routes.ts` — เปิดไฟล์ฟีเจอร์แล้วต้องเห็นว่าป้องกันอยู่) แล้ว `requireRole` ใส่รายเส้น; ป้องกันเฉพาะเส้นที่ประกาศ**หลัง** `use` → เส้น public ต้องอยู่ก่อน
+  - router ที่ปนกันระหว่าง public กับต้อง login (auth) ใส่ `auth` รายเส้น
 - Enum: ใช้ enum ที่ Prisma generate (`UserRole.CUSTOMER`, `EventStatus.APPROVED`) import จาก `generated/prisma/client.js` — ห้ามพิมพ์สตริงเองหรือสร้าง enum ซ้ำ
 - User ใน response: ผ่าน `toUserDto` เสมอ; Prisma client ตั้ง global `omit: { user: { passwordHash: true } }` → query ไหนต้องใช้ hash (login) ให้ขอเองด้วย `omit: { passwordHash: false }`
 - Logging: ใช้ `req.log` ใน handler (มี request id) หรือ `logger` จาก `lib/logger.ts` — ห้ามใช้ `console.log` (ยกเว้น `config/env.ts` ที่รันก่อน logger)
+- List แบบแบ่งหน้า: spread `paginationQuery` (`lib/pagination.ts`) ลงใน query schema แล้วใช้ `toSkipTake(query)` ใน service; controller ส่ง `{ data, meta: { page, pageSize, total } }`; `orderBy` ต้องมี `id` ปิดท้ายเสมอ (ไม่งั้นแถวที่ค่าเท่ากันสลับข้ามหน้า)
+- DTO ของข้อมูลที่ join มา: service คืนรูปที่ Prisma ให้ (ซ้อนกัน) → controller ใช้ `to<X>Dto` แบนลงและเลือก field เอง (เช่น `toProductEventDto`)
+- route ที่เป็น path ตายตัว (`/products/availability`) ต้องประกาศ**ก่อน** `/:id` ไม่งั้น `/:id` จับไปก่อน
 - Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → `apiLimiter` (300/นาที/IP ใต้ `/api` ยกเว้น `/health`; ต้องอยู่หลัง cors) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
 - Rate limit เฉพาะ endpoint: สร้างใน `middlewares/rate-limit.ts` ด้วย `createLimiter` แล้ววางใน route **ก่อน** `validate()`
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format`, `npm test` ก่อน commit
