@@ -502,3 +502,20 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **ตารางงานบนหน้าสินค้าแสดงงาน SUBMITTED ถึง OVERDUE** (ที่ทำให้ลบไม่ได้) แต่ peak นับเฉพาะ APPROVED ขึ้นไป → ตัวอย่าง seed: CCTV Kit มีงาน 3 + 4 ชิ้น (รวม 7) แต่ช่วงไม่ทับกัน → peak = 4
 - หลังบันทึกฟอร์ม → ไปหน้ารายละเอียด (`saved.id` จาก response ของ POST/PATCH) แทนหน้ารายการ: ผู้ใช้เห็นผลของสิ่งที่เพิ่งทำทันที
 - `ProductPatch = Partial<ProductInput> & { isActive?: true }`: `Partial` ทำทุกช่องเป็น optional (PATCH ส่งบางช่อง), `&` รวม type, `true` (literal type) ตรงกับ `z.literal(true)` ฝั่ง backend
+
+## 36. State machine ของ Event (`domain/status-machine.ts`)
+- **ตารางกฎตัวเดียว** (`RULES`): แต่ละ action บอก `from` (สถานะที่เริ่มได้), `to` (สถานะใหม่ — ไม่มี = แก้ข้อมูลโดยไม่เปลี่ยนสถานะ เช่น EDIT, DELETE), `who` (เจ้าของ / Staff ที่หยิบงานได้ / คนรับผิดชอบ / Admin / SYSTEM) และ `notBefore` (เงื่อนไขเวลา)
+  - ข้อดีเทียบกับ `if/switch` กระจายใน service: อ่านกฎทั้งระบบได้ในหน้าเดียว, `Record<EventAction, Rule>` บังคับให้ทุก action มีกฎ (เพิ่ม action ใหม่แล้วลืม → typecheck พัง)
+- **`allowedActions` กับ `checkAction` ใช้กฎชุดเดียวกัน**: ปุ่มที่ FE แสดงจึงไม่มีทางไม่ตรงกับที่ backend ยอมให้ทำจริง (ถ้าเขียนกฎ 2 ที่ วันหนึ่งจะแก้ที่เดียวแล้วลืมอีกที่)
+- **คืนเหตุผลแทน throw**: domain ไม่รู้จัก HTTP → คืน `FORBIDDEN` / `WRONG_STATUS` / `TOO_EARLY` แล้ว service แปลงเป็น 403 / 409 / 409 — domain จึงทดสอบได้โดยไม่ต้องมี Express
+- **เช็ค who ก่อน status**: คนที่ไม่มีสิทธิ์ได้ 403 เสมอไม่ว่างานอยู่สถานะไหน (ถ้าเช็คสถานะก่อน คนนอกจะได้ 409 สลับกับ 403 ตามสถานะ = รั่วข้อมูลว่างานอยู่สถานะไหน)
+- **role ต้องตรงด้วย ไม่ใช่แค่ id**: ถ้าวันหนึ่ง Staff ถูกปรับเป็น Customer ขณะยังเป็นคนรับผิดชอบ ต้องทำ action ต่อไม่ได้ — mutation test เจอว่า test ยังไม่ครอบกรณีนี้ จึงเพิ่ม test "role เปลี่ยน"
+- **เงื่อนไขเวลา**: PREPARE ได้เมื่อถึง `prepareStartAt` (ก่อนหน้านั้นช่วงจองยังไม่เริ่ม ของอาจยังอยู่กับงานก่อนหน้า); MARK_OVERDUE ได้เมื่อเลย `returnDueAt` — `now` เป็นพารามิเตอร์ (ไม่เรียก `new Date()` ข้างใน) จึงทดสอบเวลาได้แน่นอน
+- **SYSTEM (cron)** เป็น actor แบบหนึ่ง ทำได้แค่ AWAIT_RETURN / MARK_OVERDUE → cron กับปุ่ม manual ผ่านกฎเดียวกัน
+- **Mutation testing ด้วยมือ**: แก้โค้ดให้ผิดทีละจุด (10 จุด) แล้วรัน test — ถ้า test ยังผ่าน (mutant รอด) แปลว่า test ไม่ครอบพฤติกรรมนั้น; รอบแรกรอด 2 ตัว (ตัด role check) → เพิ่ม test แล้วตายหมด
+
+## 37. วันที่ของงาน (`domain/schedule.ts`)
+- `planSchedule`: `prepareStartAt = startAt − prepDays`, `returnDueAt = endAt + 5 วัน`
+- `reschedule` (ลูกค้าแก้วันที่): `returnDueAt` เลื่อนตาม `endAt` ด้วยระยะเท่ากัน แทนการ reset เป็น `endAt + 5` → ถ้า Staff เคยขยายวันคืนให้ จำนวนวันที่ขยายไม่หาย
+- `prepDaysOf`: คำนวณจำนวนวันเตรียมกลับจากคอลัมน์ที่เก็บ (ไม่เก็บ `prepDays` ซ้ำ — single source of truth)
+- 1 วัน = 24 ชม. คงที่: ใช้ได้เพราะประเทศไทยไม่มี daylight saving time (ประเทศที่มี DST บางวันยาว 23/25 ชม. → ต้องใช้ไลบรารีวันที่ที่รู้จัก timezone)
