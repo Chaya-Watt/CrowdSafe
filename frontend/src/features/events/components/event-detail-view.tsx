@@ -17,13 +17,26 @@ import { EventActions } from './event-actions'
 import { EventDetailSkeleton } from './event-detail-skeleton'
 import { EventLoadError } from './event-load-error'
 import { EventStatusBadge, statusLabel } from './event-status-badge'
+import { AssignControl, StaffEventActions } from './staff-event-actions'
 
-export function EventDetailView({ id }: { id: string }) {
+// A string, not a component prop: pages are Server Components and can't pass functions down.
+type View = 'customer' | 'staff'
+
+export function EventDetailView({ id, view }: { id: string; view: View }) {
   const { data: event, error, isPending } = useEvent(id)
 
   if (isPending) return <EventDetailSkeleton />
-  if (error) return <EventLoadError error={error} />
+  if (error) {
+    return (
+      <EventLoadError
+        error={error}
+        backHref={view === 'staff' ? '/manage/events' : '/my-events'}
+        backLabel={view === 'staff' ? 'Back to the event queue' : 'Back to my events'}
+      />
+    )
+  }
 
+  const staffView = view === 'staff'
   const notSubmittedYet =
     event.status === EventStatus.DRAFT || event.status === EventStatus.REJECTED
   const hasRemovedProducts = event.items.some((item) => !item.productActive)
@@ -45,20 +58,38 @@ export function EventDetailView({ id }: { id: string }) {
           </div>
           <p className="text-sm text-muted-foreground">{event.location}</p>
         </div>
-        <EventActions event={event} />
+        {staffView ? <StaffEventActions event={event} /> : <EventActions event={event} />}
       </div>
 
+      {staffView && (
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Stat label="Customer" value={event.customer.name} hint={event.customer.email} />
+          <div className="flex flex-col gap-1 rounded-lg border p-4">
+            <dt className="text-sm text-muted-foreground">Assigned to</dt>
+            <dd className="font-semibold">{event.assignedStaff?.name ?? 'Unassigned'}</dd>
+            {event.allowedActions.includes(EventAction.ASSIGN) && (
+              <dd>
+                <AssignControl event={event} />
+              </dd>
+            )}
+          </div>
+        </dl>
+      )}
+
       {event.status === EventStatus.REJECTED && event.rejectReason && (
-        <Notice tone="destructive" title="Your request was rejected">
-          {event.rejectReason} Edit the event and submit it again.
+        <Notice tone="destructive" title={staffView ? 'Rejected' : 'Your request was rejected'}>
+          {event.rejectReason}
+          {staffView
+            ? ' Waiting for the customer to edit and submit again.'
+            : ' Edit the event and submit it again.'}
         </Notice>
       )}
-      {notSubmittedYet && hasRemovedProducts && (
+      {!staffView && notSubmittedYet && hasRemovedProducts && (
         <Notice tone="destructive" title="Some equipment is no longer available">
           Edit the event and remove it before submitting.
         </Notice>
       )}
-      {tooLate && (
+      {!staffView && tooLate && (
         <Notice title="Too late to submit with these dates">
           Preparation would already have started. Edit the dates to submit this request.
         </Notice>
@@ -188,19 +219,27 @@ function EventItems({ event }: { event: EventDetail }) {
 function EventHistory({ event }: { event: EventDetail }) {
   return (
     <ol className="flex flex-col gap-3 border-l pl-4">
-      {event.statusHistories.map((history) => (
-        <li key={history.id} className="flex flex-col gap-0.5 text-sm">
-          <span className="font-medium">
-            {history.fromStatus
-              ? `${statusLabel(history.fromStatus)} → ${statusLabel(history.toStatus)}`
-              : `Created as ${statusLabel(history.toStatus).toLowerCase()}`}
-          </span>
-          <span className="text-muted-foreground">
-            {formatDateTime(history.createdAt)} · {history.changedBy?.name ?? 'System'}
-          </span>
-          {history.note && <span className="text-muted-foreground">“{history.note}”</span>}
-        </li>
-      ))}
+      {event.statusHistories.map((history) => {
+        // Schedule and assignee changes keep the status and say what changed in the note.
+        const noteOnly = history.fromStatus === history.toStatus && Boolean(history.note)
+        return (
+          <li key={history.id} className="flex flex-col gap-0.5 text-sm">
+            <span className="font-medium">
+              {noteOnly
+                ? history.note
+                : history.fromStatus
+                  ? `${statusLabel(history.fromStatus)} → ${statusLabel(history.toStatus)}`
+                  : `Created as ${statusLabel(history.toStatus).toLowerCase()}`}
+            </span>
+            <span className="text-muted-foreground">
+              {formatDateTime(history.createdAt)} · {history.changedBy?.name ?? 'System'}
+            </span>
+            {history.note && !noteOnly && (
+              <span className="text-muted-foreground">“{history.note}”</span>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }

@@ -133,3 +133,15 @@ export function availabilityParamsOf(
     prepDays: days.data,
   }
 }
+
+// Staff "Change schedule" dialog: the reservation window only (backend scheduleSchema).
+export const scheduleFormSchema = z.object({
+  prepDays,
+  returnDueAt: bangkokDateTime('Return due'),
+})
+
+export type ScheduleFormValues = z.input<typeof scheduleFormSchema>
+
+export function toScheduleFormValues(event: EventDetail): ScheduleFormValues {
+  return { prepDays: String(event.prepDays), returnDueAt: isoToBangkokLocal(event.returnDueAt) }
+}

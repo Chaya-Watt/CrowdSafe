@@ -11,7 +11,9 @@ export function EditEvent({ id }: { id: string }) {
   const { data: event, error, isPending } = useEvent(id)
 
   if (isPending) return <EventFormSkeleton />
-  if (error) return <EventLoadError error={error} />
+  if (error) {
+    return <EventLoadError error={error} backHref="/my-events" backLabel="Back to my events" />
+  }
   // The backend decides (allowedActions): e.g. staff started reviewing it after the link was opened.
   if (!event.allowedActions.includes(EventAction.EDIT)) {
     return (

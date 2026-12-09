@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -106,8 +107,14 @@ function ProductEvents({ product }: { product: ProductDetail }) {
           <TableBody>
             {product.events.map((event) => (
               <TableRow key={event.id}>
-                {/* Not a link yet: the event pages come in Steps 4–5. */}
-                <TableCell className="font-medium">{event.name}</TableCell>
+                <TableCell className="font-medium">
+                  <Link
+                    href={`/manage/events/${event.id}`}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    {event.name}
+                  </Link>
+                </TableCell>
                 <TableCell>
                   <EventStatusBadge status={event.status} />
                 </TableCell>

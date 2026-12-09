@@ -9,13 +9,20 @@ import {
 } from '@tanstack/react-query'
 import { productKeys } from '@/features/products/queries'
 import {
+  assignEvent,
   cancelEvent,
   createEvent,
   deleteEvent,
   getEvent,
   listEvents,
+  rejectEvent,
+  returnEvent,
+  runStaffAction,
   submitEvent,
   updateEvent,
+  updateSchedule,
+  type ScheduleChange,
+  type StaffActionPath,
 } from './api'
 import type { EventInput, EventListParams } from './types'
 
@@ -81,4 +88,45 @@ export function useSubmitEvent() {
 export function useCancelEvent() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: cancelEvent, onSettled: () => invalidateEvents(queryClient) })
+}
+
+export function useStaffAction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, path }: { id: string; path: StaffActionPath }) => runStaffAction(id, path),
+    onSettled: () => invalidateEvents(queryClient),
+  })
+}
+
+export function useRejectEvent() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => rejectEvent(id, reason),
+    onSettled: () => invalidateEvents(queryClient),
+  })
+}
+
+export function useReturnEvent() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) => returnEvent(id, note),
+    onSettled: () => invalidateEvents(queryClient),
+  })
+}
+
+export function useUpdateSchedule() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: ScheduleChange }) =>
+      updateSchedule(id, change),
+    onSettled: () => invalidateEvents(queryClient),
+  })
+}
+
+export function useAssignEvent() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, staffId }: { id: string; staffId: string }) => assignEvent(id, staffId),
+    onSettled: () => invalidateEvents(queryClient),
+  })
 }

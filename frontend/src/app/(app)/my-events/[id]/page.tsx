@@ -15,7 +15,7 @@ export default function MyEventPage({ params }: PageProps<'/my-events/[id]'>) {
       {/* params is runtime data (no generateStaticParams): read it inside Suspense. */}
       <Suspense fallback={<EventDetailSkeleton />}>
         {params.then(({ id }) => (
-          <EventDetailView id={id} />
+          <EventDetailView id={id} view="customer" />
         ))}
       </Suspense>
     </main>

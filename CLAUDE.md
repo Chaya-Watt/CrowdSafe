@@ -309,7 +309,7 @@ frontend/src/
   - [x] FE-10: `<EventForm>` + `/my-events/new`, `/my-events/[id]/edit` — ปุ่ม "Save draft" / "Save & submit" (= create/PATCH แล้ว `POST /submit` ต่อกัน), ของว่างจาก availability, ยอดรวมแบบ preview; datetime-local ↔ ISO ผ่าน `lib/datetime.ts` (+07:00 เสมอ)
   - [x] FE-11: `/my-events/[id]` (`<EventDetailView>` + `<EventActions>` ปุ่มตาม `allowedActions`: Edit / Submit / Cancel / Delete draft) + เหตุผลที่ถูก reject, คำเตือนสินค้าที่ถูกลบ, คำอธิบายเมื่อ submit ไม่ได้เพราะเลยวันเตรียม, history
   - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
-- [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
+- [x] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [x] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
   - [x] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้
   - [x] ตัดสินใจ: Staff ปรับ `prepDays` ได้ถึงก่อน PREPARING (หลังจากนั้นเริ่มเตรียมแล้ว) ส่วน `returnDueAt` ปรับได้ SUBMITTED–DEPLOYED ตาม `RULES`
@@ -318,7 +318,7 @@ frontend/src/
   - [x] BE-12: `PATCH /events/:id/schedule` (สถานะจองจริง → ล็อก Product + เช็คของใหม่), `PATCH /events/:id/assignee` (Admin), `GET /users/staff`; ข้อความ error ต่อ action (`ACTION_PHRASES`)
   - [x] BE-13: filter list ของ Staff (`assignee=me|unassigned|<id>`, `from`/`to` = วันงานทับช่วง, `q` ชื่องาน/สถานที่/ชื่อลูกค้า) + แถวมี `customer`, `assignedStaff`
   - [x] FE-12: `/manage/events` คิวงาน — filter สถานะ / คนรับผิดชอบ (ฉัน, ยังไม่มีคนรับ, รายคนจาก `useStaff`) / ช่วงวัน (`<input type="date">` วันไทย นับรวมวันสุดท้าย → `bangkokDateToIso`) / ค้นหา ทั้งหมดใน URL; `<EventTable>` ใช้ร่วมกับ `/my-events` (`staffView` เพิ่มคอลัมน์ลูกค้า + คนรับผิดชอบ)
-  - [ ] FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog reject / ปรับวัน + เปลี่ยนคนรับผิดชอบ)
+  - [x] FE-13: `/manage/events/[id]` — `EventDetailView` ร่วมกับลูกค้าด้วย `view: 'customer' | 'staff'` (string เพราะ Server Component ส่ง function ให้ Client ไม่ได้); `staff-event-actions.tsx`: ปุ่มตาม `allowedActions` + dialog reject (บังคับเหตุผล) / return (note) / ปรับวัน (RHF ส่งเฉพาะช่องที่แก้) + `AssignControl` (Admin); 409 `INSUFFICIENT_STOCK` แสดงรายการที่ขาดด้วย `describeShortage`; ชื่องานในหน้าสินค้า Admin ลิงก์มาหน้านี้
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
   - [ ] BE-14 (ย้ายมาจาก Step 5): cron ด้วย `node-cron@4.6.0` — status sweep (DEPLOYED เลย `endAt` → AWAITING_RETURN, AWAITING_RETURN เลย `returnDueAt` → OVERDUE) ผ่าน `transitionStatus` ด้วย `SYSTEM_ACTOR` + endpoint `/internal/cron/status-sweep` (secret) สำหรับ free tier ที่ server หลับ — ไม่ทำก็ไม่กระทบการจอง (`peakReserved` นับของที่ยังไม่คืนถึง ∞ อยู่แล้ว) Staff กดเองได้
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
