@@ -9,19 +9,35 @@ const statusFilter = z
   .union([z.enum(EventStatus), z.array(z.enum(EventStatus)).min(1)])
   .transform((value) => (Array.isArray(value) ? value : [value]))
 
+// ISO 8601 with a timezone (e.g. "2026-12-20T11:00:00.000Z"), so the instant is never guessed.
+const isoInstant = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
+
 export const listEventsSchema = {
-  query: z.object({
-    ...paginationQuery,
-    status: statusFilter.optional(),
-  }),
+  query: z
+    .object({
+      ...paginationQuery,
+      status: statusFilter.optional(),
+      // Staff queue filters; ignored for customers, who only ever see their own events.
+      assignee: z.union([z.literal('me'), z.literal('unassigned'), z.uuid()]).optional(),
+      // Events taking place in [from, to): their dates overlap the range.
+      from: isoInstant.optional(),
+      to: isoInstant.optional(),
+      q: z
+        .string()
+        .trim()
+        .max(100)
+        .optional()
+        .transform((value) => value || undefined),
+    })
+    .refine((query) => !query.from || !query.to || query.from < query.to, {
+      message: 'Must be after from',
+      path: ['to'],
+    }),
 }
 
 export const eventIdSchema = {
   params: z.object({ id: z.uuid() }),
 }
-
-// ISO 8601 with a timezone (e.g. "2026-12-20T11:00:00.000Z"), so the instant is never guessed.
-const isoInstant = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
 
 export const MAX_ITEMS = 20
 

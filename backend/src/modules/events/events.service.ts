@@ -61,9 +61,7 @@ export const listEvents = async (
   user: AccessTokenPayload,
   db: Db = prisma,
 ) => {
-  const where: Prisma.EventWhereInput = {
-    AND: [visibleTo(user), query.status ? { status: { in: query.status } } : {}],
-  }
+  const where: Prisma.EventWhereInput = { AND: listFilters(query, user) }
 
   const [rows, total] = await Promise.all([
     db.event.findMany({
@@ -79,6 +77,8 @@ export const listEvents = async (
         budget: true,
         createdAt: true,
         updatedAt: true,
+        customer: { select: { id: true, name: true } },
+        assignedStaff: { select: { id: true, name: true } },
         items: { select: itemSelect },
       },
       // Latest events first; id breaks ties so rows can't swap between pages.
@@ -99,6 +99,37 @@ export const listEvents = async (
  * One event with its priced items, status history and the actions `user` may take now.
  * @throws 404 if it doesn't exist or `user` may not see it.
  */
+function listFilters(query: ListEventsQuery, user: AccessTokenPayload) {
+  const isStaff = user.role !== UserRole.CUSTOMER
+  const filters: Prisma.EventWhereInput[] = [visibleTo(user)]
+  if (query.status) filters.push({ status: { in: query.status } })
+  if (isStaff && query.assignee) {
+    filters.push({
+      assignedStaffId:
+        query.assignee === 'me'
+          ? user.userId
+          : query.assignee === 'unassigned'
+            ? null
+            : query.assignee,
+    })
+  }
+  // Overlap, half-open like reservations: ends after `from` and starts before `to`.
+  if (query.from) filters.push({ endAt: { gt: query.from } })
+  if (query.to) filters.push({ startAt: { lt: query.to } })
+  if (query.q) {
+    // ILIKE '%q%' scans the rows; fine at this size (pg_trgm index is the upgrade).
+    const contains = { contains: query.q, mode: 'insensitive' } as const
+    filters.push({
+      OR: [
+        { name: contains },
+        { location: contains },
+        ...(isStaff ? [{ customer: { name: contains } }] : []),
+      ],
+    })
+  }
+  return filters
+}
+
 export const getEvent = async (
   id: string,
   user: AccessTokenPayload,

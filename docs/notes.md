@@ -616,3 +616,8 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - ปรับวัน/เปลี่ยนคนไม่เปลี่ยนสถานะ แต่บันทึกใน `event_status_histories` (`fromStatus = toStatus` + note) เพื่อให้ audit log ครบว่าใครเปลี่ยนอะไรเมื่อไหร่
 - เปลี่ยนคนรับผิดชอบทำให้ action ที่คนเดิมกดค้างอยู่ได้ 409 `STATUS_CHANGED` เอง เพราะ `transitionStatus` มี `assigned_staff_id` ใน WHERE
 - ข้อความ error ใช้ตาราง `ACTION_PHRASES` (`Record<EventAction, string>`) แทนการแปลงชื่อ action อัตโนมัติ ("You can't edit schedule this event" → "You can't change the schedule of this event") — เพิ่ม action ใหม่แล้วลืมใส่ข้อความ typecheck จะฟ้อง
+
+## 48. Filter คิวงานของ Staff (BE-13)
+- filter แต่ละตัวเป็นเงื่อนไขใน `AND: [...]` ต่อจาก `visibleTo(user)` เสมอ → filter ใดๆ จาก URL ทำได้แค่ "แคบลง" ไม่มีทางขยายเกินสิ่งที่ผู้ใช้มองเห็น (ลูกค้าส่ง `assignee` มาก็ถูกเมิน)
+- ช่วงวัน `from`/`to` = งานที่วันงาน **ทับ** ช่วงนั้น (`endAt > from AND startAt < to`) แบบเดียวกับการเช็คการจอง ไม่ใช่ "เริ่มในช่วง" — งานที่เริ่มก่อนแต่ยังจัดอยู่ก็ต้องโผล่
+- `q` ใช้ `contains` + `mode: 'insensitive'` (= `ILIKE '%q%'`) ซึ่ง B-tree index ช่วยไม่ได้ → scan ทุกแถวที่ผ่าน filter อื่น; ข้อมูลหลักพันแถวไม่มีปัญหา ถ้าโตค่อยเพิ่ม `pg_trgm` + GIN index (จุดที่มักโดนถาม: ทำไม `LIKE 'abc%'` ใช้ index ได้แต่ `'%abc%'` ไม่ได้)

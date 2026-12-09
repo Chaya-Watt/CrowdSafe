@@ -26,6 +26,9 @@ export const toEventSummaryDto = (event: EventSummary) => ({
   budget: event.budget.toFixed(2),
   totalCost: event.totalCost.toFixed(2),
   itemCount: event.items.length,
+  customer: event.customer,
+  // null = nobody has picked the request up yet.
+  assignedStaff: event.assignedStaff,
   createdAt: event.createdAt,
   updatedAt: event.updatedAt,
 })

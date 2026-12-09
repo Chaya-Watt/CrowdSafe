@@ -316,7 +316,7 @@ frontend/src/
   - [x] BE-10: start-review (ผู้กดเป็นคนรับผิดชอบ ถ้ายังไม่มี — Admin กดไม่ทับคนเดิม; ส่งใหม่หลัง reject ยังเป็นคนเดิม), reject (บังคับ `reason` → `rejectReason` + note ของ history), prepare, deploy, await-return, mark-overdue, return (`note?`)
   - [x] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
   - [x] BE-12: `PATCH /events/:id/schedule` (สถานะจองจริง → ล็อก Product + เช็คของใหม่), `PATCH /events/:id/assignee` (Admin), `GET /users/staff`; ข้อความ error ต่อ action (`ACTION_PHRASES`)
-  - [ ] BE-13: filter list ของ Staff (`assignee`, `from`, `to`, `q`)
+  - [x] BE-13: filter list ของ Staff (`assignee=me|unassigned|<id>`, `from`/`to` = วันงานทับช่วง, `q` ชื่องาน/สถานที่/ชื่อลูกค้า) + แถวมี `customer`, `assignedStaff`
   - [ ] BE-14: cron (node-cron) — status sweep ด้วย `SYSTEM_ACTOR` + ลบ refresh token ที่หมดอายุ
   - [ ] FE-12: `/manage/events` · FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog)
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
