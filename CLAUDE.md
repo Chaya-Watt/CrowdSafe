@@ -56,6 +56,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - ดู Event, เริ่ม review (SUBMITTED → UNDER_REVIEW), Approve หรือ Reject (**บังคับใส่เหตุผล**)
 - **คนรับผิดชอบ (`assignedStaffId`)**: Staff หยิบงานเอง — กด "เริ่ม review" แล้วระบบตั้งให้เป็นคนรับผิดชอบอัตโนมัติ; Admin เปลี่ยนคนรับผิดชอบได้
 - Staff ทุกคนดูงานทั้งหมดและหยิบงานที่ยังไม่มีคนรับได้ แต่ action หลังจากนั้นทำได้เฉพาะคนรับผิดชอบหรือ Admin
+- Staff/Admin **ไม่เห็น DRAFT** (งานร่างของลูกค้ายังไม่ใช่คำขอ) — GET list ไม่มี, GET รายละเอียด → 404
 - ปุ่ม PREPARING (เมื่อถึงช่วงเตรียมงาน), DEPLOYED (ติดตั้งเสร็จ), RETURNED (คืนของแล้ว)
   - PREPARE กดได้เมื่อถึง `prepareStartAt` แล้วเท่านั้น (ก่อนหน้านั้นของอาจยังถูกงานอื่นถือ); MARK_OVERDUE กดได้เมื่อเลย `returnDueAt` แล้วเท่านั้น
 - กำหนด returnDueAt ได้ (ค่าเริ่มต้น = endAt + 5 วัน) และปรับจำนวนวันเตรียมงานได้
@@ -298,7 +299,7 @@ frontend/src/
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
   - [x] BE-5: domain `status-machine.ts` (state machine ครบทุกสถานะ + `allowedActions`) + `schedule.ts` + unit test
   - [x] BE-6: `GET /products/availability` (ประกาศก่อน `/:id`)
-  - [ ] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
+  - [x] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
   - [ ] BE-8: `POST`/`PATCH`/`DELETE /events` — ตอนแก้ล็อกแถว Event (`FOR UPDATE`) ก่อนเช็คสถานะ กันชนกับ start-review
   - [ ] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
   - [ ] FE-9: `features/events/` + `/my-events` · FE-10: `<EventForm>` · FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)

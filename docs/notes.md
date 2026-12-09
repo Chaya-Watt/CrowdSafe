@@ -528,3 +528,13 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **`prepDays` ไม่ใช้ `z.coerce.number()`**: `Number('') === 0` → `?prepDays=` จะกลายเป็น 0 วันเงียบๆ; ใช้ regex ตัวเลขแล้วค่อยแปลง → ได้ 400
 - **บังคับ timezone ในวันเวลา** (`z.iso.datetime({ offset: true })`): `2026-12-20T09:00:00` ไม่มี timezone → server ตีความเป็นเวลาของเครื่อง server (คลาดได้ 7 ชม.) → ปฏิเสธดีกว่าเดา
 - route ตายตัว `/availability` ต้องประกาศก่อน `/:id` ไม่งั้น `/:id` จับไปแล้วตอบ 400 "ไม่ใช่ UUID"
+
+## 39. อ่าน Event (`GET /events`, `GET /events/:id`)
+- **scope อยู่ใน `where` ของ query เสมอ** (`visibleTo(user)`): Customer → `customerId = ตัวเอง`, Staff/Admin → ทุกงานยกเว้น DRAFT — ไม่ได้ดึงมาก่อนแล้วค่อยเช็คทีหลัง จึงลืมเช็คไม่ได้และใช้ร่วมกันทั้ง list กับ detail
+- **นอก scope ตอบ 404 ไม่ใช่ 403**: 403 = "มีอยู่แต่คุณไม่มีสิทธิ์" ซึ่งบอกใบ้ว่า id นี้มีจริง → กันการไล่เดา id ของคนอื่น (IDOR) — UUID เดายากอยู่แล้วแต่ไม่ใช่ตัวป้องกันหลัก
+- **ราคาเป็นกฎธุรกิจ → อยู่ใน service (`priceItems`)**: DRAFT ใช้ชื่อ/ราคาปัจจุบันของสินค้า, ตั้งแต่ submit ใช้ snapshot ใน `event_product_items` → Admin ขึ้นราคาแล้ว DRAFT เปลี่ยนตาม แต่งานที่ส่งแล้วไม่เปลี่ยน (ทดสอบจริง: ราคา 1,800 → 2,500 → DRAFT 30,000 → 37,000, SUBMITTED คงเดิม)
+- **เงินคำนวณด้วย `Decimal`** (`unitPrice.mul(quantity)`, `sum.add(...)`) ไม่แปลงเป็น number — ส่งออกเป็น string `toFixed(2)` ใน DTO
+- **`productActive`** ติดไปกับแต่ละรายการ: สินค้าที่ถูกลบหลังจากใส่ใน DRAFT → FE แสดงคำเตือน และ submit จะถูกปฏิเสธ (BE-9)
+- **`allowedActions` คำนวณใน service จาก `status-machine.ts`** ตามผู้ที่เปิดดู: งาน OVERDUE เดียวกัน — Staff ที่ไม่ได้รับผิดชอบได้ `[]`, คนรับผิดชอบได้ `RETURN`, Admin ได้ `RETURN, ASSIGN`
+- **DTO type มาจาก return type ของ service** (`Awaited<ReturnType<typeof getEvent>>`): เพิ่ม field ใน service แล้ว DTO รู้ทันที ไม่ต้องเขียน type ซ้ำ
+- `?status=A&status=B`: Express (query parser แบบ simple) ให้ array เมื่อ key ซ้ำ แต่ให้ string เมื่อมีค่าเดียว → schema รับทั้ง 2 แบบแล้วแปลงเป็น array เสมอ

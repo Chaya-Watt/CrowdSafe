@@ -76,11 +76,32 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
-| GET | `/events` | C, S, A | **C: backend บังคับ `customerId = ตัวเอง` เสมอ** (ไม่เชื่อ filter จาก FE) · S/A filter: `status` (หลายค่าได้), `assignee=me\|unassigned\|<staffId>`, `from`, `to`, `q` (ชื่องาน/ลูกค้า), `sort`, `page`, `pageSize` |
-| GET | `/events/:id` | C (เจ้าของ), S, A | รายละเอียด + items (พร้อม `lineTotal`) + `totalCost` + statusHistories + **`allowedActions`** — ยอดเงินคำนวณที่ backend |
+| GET | `/events` | C, S, A | **C: backend บังคับ `customerId = ตัวเอง` เสมอ** (ไม่เชื่อ filter จาก FE) · **S/A เห็นทุกงานยกเว้น DRAFT** (งานร่างยังไม่ใช่คำขอ) · `status` (หลายค่าได้: `?status=A&status=B`), `page`, `pageSize` · เรียง `startAt` ล่าสุดก่อน + id · แต่ละแถว: `id, name, location, status, startAt, endAt, attendees, budget, totalCost, itemCount, createdAt, updatedAt` · (Step 5: `assignee=me\|unassigned\|<staffId>`, `from`, `to`, `q`) |
+| GET | `/events/:id` | C (เจ้าของ), S, A | นอกขอบเขตที่เห็นได้ (งานคนอื่น / DRAFT สำหรับ S/A) → **404** · รายละเอียด + `prepDays` + `customer` + `assignedStaff` + items (`productName`, `unitPrice`, `lineTotal`, `productActive`) + `totalCost` + `statusHistories` (`changedBy: null` = SYSTEM) + **`allowedActions`** — ยอดเงินคำนวณที่ backend; **DRAFT ใช้ชื่อ/ราคาปัจจุบัน สถานะอื่นใช้ snapshot** |
 | POST | `/events` | C | สร้างเป็น DRAFT · body: `{ name, location, startAt, endAt, prepDays, attendees, budget, items: [{ productId, quantity }] }` · backend คำนวณ `prepareStartAt = startAt − prepDays`, `returnDueAt = endAt + 5 วัน`, snapshot ราคาปัจจุบัน |
 | PATCH | `/events/:id` | C (เจ้าของ) | แก้ไขได้เมื่อ DRAFT, SUBMITTED, REJECTED · ส่ง `items` มาทั้งชุดเพื่อแทนที่ของเดิม · ถ้าเป็น SUBMITTED snapshot ราคาใหม่ · ถ้าเลื่อน `startAt` ต้องเลื่อน `prepareStartAt` ตาม (`updateEventSchedule`) |
 | DELETE | `/events/:id` | C (เจ้าของ) | **ลบจริงได้เฉพาะ DRAFT** · สถานะอื่น → 409 (ให้ใช้ cancel) |
+
+ตัวอย่าง `GET /events/:id` (DRAFT ที่มีสินค้าถูกลบไปแล้ว):
+```json
+{ "data": {
+    "id": "…", "name": "Office Building Fire Drill", "location": "…", "status": "DRAFT", "rejectReason": null,
+    "startAt": "…", "endAt": "…", "prepareStartAt": "…", "returnDueAt": "…", "prepDays": 1,
+    "attendees": 400, "budget": "30000.00",
+    "customer": { "id": "…", "name": "Pimchanok Wongsa", "email": "customer2@crowdsafe.test" },
+    "assignedStaff": null,
+    "items": [
+      { "productId": "…", "productName": "Analog CCTV Camera (legacy)", "quantity": 4,
+        "unitPrice": "3000.00", "lineTotal": "12000.00", "productActive": false }
+    ],
+    "totalCost": "30000.00",
+    "statusHistories": [
+      { "id": "…", "fromStatus": null, "toStatus": "DRAFT", "changedBy": { "id": "…", "name": "Pimchanok Wongsa" }, "note": null, "createdAt": "…" }
+    ],
+    "allowedActions": ["EDIT", "DELETE", "SUBMIT", "CANCEL"],
+    "createdAt": "…", "updatedAt": "…"
+} }
+```
 
 ### `allowedActions`
 backend คำนวณจาก **สถานะปัจจุบัน + role + เป็นเจ้าของ/เป็นคนรับผิดชอบหรือไม่** ด้วย state machine ตัวเดียวกับที่ใช้ตอนเปลี่ยนสถานะจริง FE แสดงปุ่มตามรายการนี้ ไม่เขียนกฎซ้ำ
