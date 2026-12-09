@@ -256,7 +256,8 @@ frontend/src/
 - `apiFetch` (`lib/api.ts`, ใช้ `fetch` ไม่ใช้ axios/ky, `import 'client-only'`) เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `UNAUTHORIZED` (browser ลบ access cookie ที่หมดอายุไปแล้ว) หรือ `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ 1 ครั้ง; refresh ได้ 409 `REFRESH_CONFLICT` → ถือว่าสำเร็จแล้วยิงซ้ำ; refresh ไม่ได้ → throw 401 (ให้ผู้เรียกพาไป login)
   - คืน body ทั้งก้อน (`ApiResponse<T>` = `{ data }`, `PaginatedResponse<T>` = `{ data, meta }`) → `features/*/api.ts` แกะเอง; error ทุกแบบเป็น `ApiError` (`status`, `code`, `details`, `retryAfter`; status 0 = network error)
 - UI: **shadcn/ui** (CLI แพ็กเกจ `shadcn` — **ไม่ใช่ `shadcn-ui` ที่ deprecated**; ติดตั้ง component ด้วย `npx shadcn@4 add <name>`) ฐานเป็น **Base UI** (`@base-ui/react`, preset `base-nova`) ไม่ใช่ Radix; `cn` import จาก `@/lib/utils`
-- ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, อื่นๆ → `errors.root.server`); `<form noValidate>`
+- ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, code ที่ผูกกับช่องส่ง `{ fieldForCode: { EMAIL_TAKEN: 'email' } }`, อื่นๆ → `errors.root.server`); `<form noValidate>`
+- หลัง mutation: ใช้ `invalidateQueries` เป็นหลัก; `setQueryData` เฉพาะเมื่อ response มีข้อมูลรูปเดียวกับ query ครบ (login/register → `authKeys.me`)
 - ข้อความบน UI เป็นภาษาอังกฤษ (ตรงกับ message จาก backend)
 - TanStack Query: `QueryClient` ตัวเดียวใน browser / ใหม่ทุก server render (`app/providers.tsx`); retry เฉพาะ network/5xx; query key อยู่ใน `features/*/queries.ts` (เช่น `authKeys.me`); ผู้ใช้ปัจจุบันใช้ `useMe()` เท่านั้น
 - Enum ฝั่ง FE: object `as const` + type คนละชื่อ เช่น `UserRole.CUSTOMER` (ค่า) / `Role` (type) ใน `features/auth/types.ts` — ไม่ใช้ TS `enum`
@@ -267,7 +268,7 @@ frontend/src/
 - [x] Step 0: วางแผน — user stories (Business Rules), ER diagram (`docs/schema.dbml`), `backend/prisma/schema.prisma`, หน้าจอและ route, API (`docs/api-endpoints.md`)
 - Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
 - [x] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
-- [ ] Step 2: Auth — register/login/logout + middleware; หน้า login ฝั่ง FE (เชื่อม FE↔BE ให้เร็ว เพื่อเจอปัญหา CORS/cookie แต่เนิ่นๆ)
+- [x] Step 2: Auth — register/login/logout + middleware; หน้า login/register, session, ป้องกันหน้าตาม role ฝั่ง FE
 - [ ] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test

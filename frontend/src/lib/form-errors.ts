@@ -13,14 +13,26 @@ export function getErrorMessage(error: unknown): string {
   return error.message
 }
 
+type SetServerErrorsOptions<T extends FieldValues> = {
+  /** Show these error codes under a field, e.g. `{ EMAIL_TAKEN: 'email' }`. */
+  fieldForCode?: Partial<Record<string, Path<T>>>
+}
+
 /**
- * Puts a failed submit's errors on the form: 400 field errors go under their fields,
- * anything else becomes `errors.root.server` (cleared by RHF on the next submit).
+ * Puts a failed submit's errors on the form: 400 field errors and `fieldForCode` matches go
+ * under their fields, anything else becomes `errors.root.server` (cleared on the next submit).
  */
 export function setServerErrors<T extends FieldValues>(
   form: Pick<UseFormReturn<T>, 'setError' | 'getValues'>,
   error: unknown,
+  { fieldForCode }: SetServerErrorsOptions<T> = {},
 ): void {
+  const codeField = error instanceof ApiError ? fieldForCode?.[error.code] : undefined
+  if (error instanceof ApiError && codeField) {
+    form.setError(codeField, { message: error.message })
+    return
+  }
+
   const formFields = Object.keys(form.getValues())
   let matched = false
 

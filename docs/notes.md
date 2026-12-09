@@ -382,3 +382,18 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - `enum` ของ TS: string enum เป็น nominal type → `'CUSTOMER'` จาก JSON/URL ใช้แทนไม่ได้ต้อง cast และไม่ใช่ erasable syntax (Node type stripping / `erasableSyntaxOnly` รันไม่ได้)
 - Prisma 7 ก็ generate แบบ object `as const` (`backend/src/generated/prisma/enums.ts`)
 - โปรเจคนี้ตั้งชื่อค่ากับ type ต่างกัน: `UserRole` (ค่า) / `Role` (type)
+
+## 27. หน้า Register และการอัปเดต cache หลัง mutation
+- flow: `POST /auth/register` (backend **ไม่ตั้ง cookie**) → `login()` ต่อทันที → `setQueryData(me)` → hook `useRedirectWhenSignedIn` พาไปหน้าหลัก
+  - register สำเร็จแต่ login พัง (เช่นโดน rate limit) → พาไป `/login` ให้ login เอง ไม่แสดงเป็น error ของ register เพราะบัญชีถูกสร้างแล้ว
+- ช่อง "Confirm password" มีแค่ฝั่ง FE (`refine` + `path: ['confirmPassword']` ให้ error ไปอยู่ใต้ช่องนั้น) ไม่ส่งไป backend
+- `autoComplete="new-password"`: บอก password manager ให้เสนอรหัสใหม่ (ต่างจาก `current-password` ในหน้า login)
+- error ที่ไม่ใช่ 400 แต่เป็นของช่องใดช่องหนึ่ง (409 `EMAIL_TAKEN`) → `setServerErrors(form, error, { fieldForCode: { EMAIL_TAKEN: 'email' } })` แสดงใต้ช่อง email แทนเหนือปุ่ม
+  - ⚠️ บอกว่า email นี้มีคนใช้แล้ว = เปิดให้เช็คได้ว่าใครมีบัญชี (account enumeration) — ยอมรับได้สำหรับหน้าสมัครทั่วไป และ rate limit ของ `/auth/*` ช่วยจำกัด; ระบบที่เข้มงวดจะส่งอีเมลยืนยันแทนการบอกตรงๆ
+- **หลัง mutation อัปเดต UI ยังไง** (มักโดนถาม):
+  | วิธี | ทำอะไร | ใช้เมื่อ |
+  |---|---|---|
+  | `setQueryData(key, data)` | ใส่ข้อมูลจาก response ลง cache ตรงๆ ไม่ยิงซ้ำ | response มีข้อมูลรูปเดียวกับ query ครบแล้ว (login คืน `User` แบบเดียวกับ `/me`) |
+  | `invalidateQueries(key)` | ทำเครื่องหมายว่าเก่า → โหลดใหม่ | ง่ายและถูกต้องเสมอ ใช้เป็นหลัก (เช่นหลัง approve) |
+  | optimistic update | `setQueryData` **ก่อน** server ตอบ แล้วย้อนกลับถ้าพัง | action ที่ต้องรู้สึกเร็วและพังยาก |
+- logic "login อยู่แล้วให้ออกจากหน้านี้" ใช้ร่วมกันทั้ง login/register → แยกเป็น hook `useRedirectWhenSignedIn`

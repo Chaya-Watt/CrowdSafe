@@ -2,37 +2,33 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { useRouter } from 'next/navigation'
-import { useEffect } from 'react'
+import Link from 'next/link'
 import { Controller, useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { setServerErrors } from '@/lib/form-errors'
 import { login } from '../api'
-import { safeNextPath } from '../paths'
-import { authKeys, useMe } from '../queries'
+import { authKeys } from '../queries'
 import { loginSchema, type LoginInput } from '../schemas'
+import { useRedirectWhenSignedIn } from '../use-redirect-when-signed-in'
 
 export function LoginForm() {
-  const router = useRouter()
   const queryClient = useQueryClient()
-  // Already signed in (expired access cookie but a valid refresh cookie, which proxy.ts can't see)
-  // or just logged in below: either way `me` gets a value and the effect navigates.
-  const { data: me } = useMe()
+  const leaving = useRedirectWhenSignedIn()
   const form = useForm({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   })
   const { errors, isSubmitting } = form.formState
-
-  useEffect(() => {
-    if (!me) return
-    // Read here, not with useSearchParams, which would push this form out of the static shell.
-    const next = new URLSearchParams(window.location.search).get('next')
-    router.replace(safeNextPath(next, me.role))
-  }, [me, router])
 
   async function onSubmit(values: LoginInput) {
     try {
@@ -87,12 +83,18 @@ export function LoginForm() {
               )}
             />
             {errors.root?.server && <FieldError>{errors.root.server.message}</FieldError>}
-            <Button type="submit" disabled={isSubmitting || me !== undefined}>
+            <Button type="submit" disabled={isSubmitting || leaving}>
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </Button>
           </FieldGroup>
         </form>
       </CardContent>
+      <CardFooter className="justify-center text-sm text-muted-foreground">
+        Don&apos;t have an account?&nbsp;
+        <Link href="/register" className="text-foreground underline underline-offset-4">
+          Create one
+        </Link>
+      </CardFooter>
     </Card>
   )
 }
