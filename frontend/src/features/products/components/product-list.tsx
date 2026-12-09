@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
+import { Pagination, readPage } from '@/components/pagination'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -28,9 +29,8 @@ type Filters = { page: number; q: string; includeInactive: boolean }
 
 // The URL is the source of truth for filters: Back/Forward work and the link can be shared.
 function readFilters(params: URLSearchParams): Filters {
-  const page = Number.parseInt(params.get('page') ?? '', 10)
   return {
-    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    page: readPage(params),
     q: params.get('q')?.trim() ?? '',
     includeInactive: params.get('includeInactive') === 'true',
   }
@@ -166,7 +166,9 @@ export function ProductList() {
             </div>
             <Pagination
               page={filters.page}
+              pageSize={PAGE_SIZE}
               total={data.meta.total}
+              noun="products"
               shown={data.data.length}
               prevHref={hrefFor({ page: filters.page - 1 })}
               nextHref={hrefFor({ page: filters.page + 1 })}
@@ -175,63 +177,5 @@ export function ProductList() {
         )
       )}
     </div>
-  )
-}
-
-function Pagination({
-  page,
-  total,
-  shown,
-  prevHref,
-  nextHref,
-}: {
-  page: number
-  total: number
-  shown: number
-  prevHref: string
-  nextHref: string
-}) {
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const first = (page - 1) * PAGE_SIZE + 1
-
-  return (
-    <nav aria-label="Pagination" className="flex items-center gap-2 text-sm">
-      <span className="mr-auto text-muted-foreground">
-        {shown > 0 ? `Showing ${first}–${first + shown - 1} of ${total}` : `${total} products`}
-      </span>
-      <span className="text-muted-foreground">
-        Page {page} of {totalPages}
-      </span>
-      <PageLink href={prevHref} disabled={page <= 1}>
-        Previous
-      </PageLink>
-      <PageLink href={nextHref} disabled={page >= totalPages}>
-        Next
-      </PageLink>
-    </nav>
-  )
-}
-
-// A link (prefetchable, opens in a new tab) when enabled, a disabled button otherwise.
-function PageLink({
-  href,
-  disabled,
-  children,
-}: {
-  href: string
-  disabled: boolean
-  children: React.ReactNode
-}) {
-  if (disabled) {
-    return (
-      <Button variant="outline" size="sm" disabled>
-        {children}
-      </Button>
-    )
-  }
-  return (
-    <Link href={href} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-      {children}
-    </Link>
   )
 }

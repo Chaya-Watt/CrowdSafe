@@ -18,6 +18,8 @@ const STATUS_DISPLAY: Record<EventStatusValue, { label: string; variant: BadgeVa
   [EventStatus.CANCELLED]: { label: 'Cancelled', variant: 'outline' },
 }
 
+export const statusLabel = (status: EventStatusValue) => STATUS_DISPLAY[status].label
+
 export function EventStatusBadge({ status }: { status: EventStatusValue }) {
   const { label, variant } = STATUS_DISPLAY[status]
   return <Badge variant={variant}>{label}</Badge>

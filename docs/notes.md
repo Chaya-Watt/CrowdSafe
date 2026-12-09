@@ -567,3 +567,9 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **`TOO_LATE` อยู่ใน state machine** (`notAfter: prepareStartAt` ของ SUBMIT) ไม่ใช่ใน service → ปุ่ม Submit หายจาก `allowedActions` เองเมื่อเลยเวลา (ทดสอบโดยใช้ psql เลื่อน `prepare_start_at` ของ DRAFT ทดสอบไปเมื่อวาน เพราะผ่าน API สร้างแบบนั้นไม่ได้)
 - `assertAllowed` มี `switch` ครอบทุก `Denial` และ TypeScript ฟ้องทันทีเมื่อเพิ่ม `TOO_LATE` แล้วยังไม่จัดการ (exhaustiveness check จาก return type ที่ไม่รวม `undefined`)
 - submit ล้าง `rejectReason` เดิม: ส่งใหม่แล้วไม่ควรเห็นเหตุผลเก่าค้าง — เหตุผลยังอยู่ใน `note` ของ history ตอน reject
+
+## 42. หน้า "งานของฉัน" (FE-9)
+- **ไม่มี "create แล้ว submit" ใน request เดียว**: submit คือการเปลี่ยนสถานะของงานที่มีอยู่แล้ว (`POST /events/:id/submit`) จึงต้องมี id ก่อน — ปุ่ม "Save & submit" บนฟอร์มยิง 2 request ต่อกัน ถ้าตัวที่ 2 พัง งานยังอยู่เป็น DRAFT ไม่หาย และ backend ยังมีทางเปลี่ยนสถานะทางเดียว (`transitionStatus`)
+- `?status=` ที่ไม่รู้จักใน URL ถูกทิ้ง (`STATUSES.find`) แทนที่จะส่งต่อไปให้ backend ตอบ 400 — URL พิมพ์มือได้ จึงถือว่าเป็น input ที่เชื่อไม่ได้
+- mutation ของ Event invalidate ทั้ง `eventKeys.all` และ `productKeys.all` เพราะสถานะงานเปลี่ยนจำนวนของว่าง (เช่น ยกเลิกงานที่ approve แล้ว = ของกลับมาว่าง)
+- `Pagination` + `readPage` ย้ายไป `components/pagination.tsx` ใช้ร่วมกันทุก list

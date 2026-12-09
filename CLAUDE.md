@@ -304,7 +304,9 @@ frontend/src/
   - [x] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
   - [x] BE-8: `POST`/`PATCH`/`DELETE /events` — ตอนแก้ล็อกแถว Event (`FOR UPDATE`) ก่อนเช็คสถานะ กันชนกับ start-review
   - [x] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
-  - [ ] FE-9: `features/events/` + `/my-events` · FE-10: `<EventForm>` · FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)
+  - [x] FE-9: `features/events/` (types, api, queries) + `/my-events` (filter สถานะ + แบ่งหน้าใน URL) + `components/pagination.tsx` ใช้ร่วมกับหน้าสินค้า
+  - [ ] FE-10: `<EventForm>` + `/my-events/new`, `/my-events/[id]/edit`
+  - [ ] FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)
   - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
