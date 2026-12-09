@@ -573,3 +573,12 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - `?status=` ที่ไม่รู้จักใน URL ถูกทิ้ง (`STATUSES.find`) แทนที่จะส่งต่อไปให้ backend ตอบ 400 — URL พิมพ์มือได้ จึงถือว่าเป็น input ที่เชื่อไม่ได้
 - mutation ของ Event invalidate ทั้ง `eventKeys.all` และ `productKeys.all` เพราะสถานะงานเปลี่ยนจำนวนของว่าง (เช่น ยกเลิกงานที่ approve แล้ว = ของกลับมาว่าง)
 - `Pagination` + `readPage` ย้ายไป `components/pagination.tsx` ใช้ร่วมกันทุก list
+
+## 43. ฟอร์มสร้าง/แก้ไข Event (FE-10)
+- **เวลาไทยเสมอ** (`lib/datetime.ts`): `<input type="datetime-local">` ให้ค่า "2026-12-20T18:00" ที่ไม่มี timezone — ถ้าใช้ `new Date(value)` เบราว์เซอร์จะตีความตาม timezone ของเครื่องผู้ใช้ (คนที่ตั้งเครื่องเป็นเวลาญี่ปุ่นจะได้งานเร็วไป 2 ชม.) จึงต่อ `+07:00` เองทุกครั้ง; ขากลับ (แก้ไข) เลื่อน instant +7 ชม. แล้วอ่านแบบ UTC
+  - `Date.parse('2026-02-31T…')` ไม่ error แต่ปัดเป็น 3 มี.ค. → เช็คว่าแปลงกลับแล้วได้ค่าเดิม (round-trip)
+- **ข้อมูล 2 แหล่งในฟอร์ม**: catalogue (`GET /products` ชื่อ/ราคา โหลดครั้งเดียว) + availability (`GET /products/availability` ของว่างตามวันที่ ยิงใหม่เมื่อวันเปลี่ยน) จับคู่ด้วย `productId` — availability ยิงเมื่อวันที่ใช้ได้แล้วเท่านั้น (`skipToken`) ไม่ยิงทุกครั้งที่พิมพ์ไม่ครบ
+- สินค้าที่ถูกลบหลังสร้าง DRAFT ไม่อยู่ใน catalogue (ลูกค้าเห็นแค่ active) → เติมกลับจาก `event.items` เป็นตัวเลือก "(no longer available)" ไม่งั้น `<select>` จะว่างเปล่าและลูกค้าไม่รู้ว่าต้องลบแถวไหน
+- **ยอดรวมบนฟอร์มเป็น preview** (number ของ JS ได้ เพราะแค่แสดง) — ยอดจริงและ snapshot ราคา backend คำนวณด้วย Decimal ตอนบันทึก
+- `satisfies z.ZodType<EventInput>`: ถ้า output ของ schema ฟอร์มไม่ตรงกับ body ของ API, typecheck ฟ้อง (FE กับ BE ใช้ schema คนละไฟล์ จึงต้องมีตัวกันหลุด)
+- Zod 4: refine ระดับ object ยังรันถ้า error ของช่องไม่ได้ `abort` — เช่น prepDays = 31 ได้ทั้ง "At most 30" และ "Preparation would start in the past"

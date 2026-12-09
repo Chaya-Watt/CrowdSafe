@@ -1,5 +1,13 @@
 import { apiFetch, type ApiResponse, type PaginatedResponse } from '@/lib/api'
-import type { Product, ProductDetail, ProductInput, ProductListParams, ProductPatch } from './types'
+import type {
+  Availability,
+  AvailabilityParams,
+  Product,
+  ProductDetail,
+  ProductInput,
+  ProductListParams,
+  ProductPatch,
+} from './types'
 
 export function listProducts({
   page,
@@ -11,6 +19,16 @@ export function listProducts({
   if (q) search.set('q', q)
   if (includeInactive) search.set('includeInactive', 'true')
   return apiFetch(`/api/products?${search}`)
+}
+
+// Declared before /:id on the backend, so "availability" isn't read as an id.
+export function getAvailability({
+  startAt,
+  endAt,
+  prepDays,
+}: AvailabilityParams): Promise<Availability> {
+  const search = new URLSearchParams({ startAt, endAt, prepDays: String(prepDays) })
+  return apiFetch(`/api/products/availability?${search}`)
 }
 
 // The id comes from the page URL: encoding it keeps "../" from reaching another endpoint.

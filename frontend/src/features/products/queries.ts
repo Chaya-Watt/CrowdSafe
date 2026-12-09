@@ -1,15 +1,22 @@
 'use client'
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   createProduct,
   deleteProduct,
+  getAvailability,
   getProduct,
   listProducts,
   restoreProduct,
   updateProduct,
 } from './api'
-import type { ProductInput, ProductListParams } from './types'
+import type { AvailabilityParams, ProductInput, ProductListParams } from './types'
 
 // Hierarchical keys: invalidating productKeys.all refreshes every list and detail at once.
 export const productKeys = {
@@ -18,6 +25,8 @@ export const productKeys = {
   list: (params: ProductListParams) => [...productKeys.lists(), params] as const,
   details: () => [...productKeys.all, 'detail'] as const,
   detail: (id: string) => [...productKeys.details(), id] as const,
+  availability: (params: AvailabilityParams | null) =>
+    [...productKeys.all, 'availability', params] as const,
 }
 
 export function useProducts(params: ProductListParams) {
@@ -25,6 +34,17 @@ export function useProducts(params: ProductListParams) {
     queryKey: productKeys.list(params),
     queryFn: () => listProducts(params),
     // Keep showing the current page while the next one loads, instead of flashing a skeleton.
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Free units for these event dates; idle until the dates are valid (params = null). */
+export function useAvailability(params: AvailabilityParams | null) {
+  return useQuery({
+    queryKey: productKeys.availability(params),
+    // skipToken = don't fetch yet, and lets TypeScript see params is non-null in the queryFn.
+    queryFn: params ? () => getAvailability(params) : skipToken,
+    // Keep the old numbers on screen while new dates load, instead of blanking every row.
     placeholderData: keepPreviousData,
   })
 }

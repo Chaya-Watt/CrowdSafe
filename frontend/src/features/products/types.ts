@@ -43,6 +43,19 @@ export type ProductInput = {
 /** Body of PATCH /api/products/:id. isActive only restores: deleting goes through DELETE. */
 export type ProductPatch = Partial<ProductInput> & { isActive?: true }
 
+/** Query of GET /api/products/availability: the event's dates, not the reservation window. */
+export type AvailabilityParams = { startAt: string; endAt: string; prepDays: number }
+
+/**
+ * Free units per active product for an event with these dates. A preview only: another event
+ * can be approved before this one, so the real check happens at approval.
+ */
+export type Availability = {
+  data: { productId: string; available: number }[]
+  /** The reservation window the backend computed (preparation start → return due). */
+  meta: { from: string; to: string }
+}
+
 export type ProductListParams = {
   page: number
   pageSize: number

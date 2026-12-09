@@ -305,7 +305,7 @@ frontend/src/
   - [x] BE-8: `POST`/`PATCH`/`DELETE /events` — ตอนแก้ล็อกแถว Event (`FOR UPDATE`) ก่อนเช็คสถานะ กันชนกับ start-review
   - [x] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
   - [x] FE-9: `features/events/` (types, api, queries) + `/my-events` (filter สถานะ + แบ่งหน้าใน URL) + `components/pagination.tsx` ใช้ร่วมกับหน้าสินค้า
-  - [ ] FE-10: `<EventForm>` + `/my-events/new`, `/my-events/[id]/edit`
+  - [x] FE-10: `<EventForm>` + `/my-events/new`, `/my-events/[id]/edit` — ปุ่ม "Save draft" / "Save & submit" (= create/PATCH แล้ว `POST /submit` ต่อกัน), ของว่างจาก availability, ยอดรวมแบบ preview; datetime-local ↔ ISO ผ่าน `lib/datetime.ts` (+07:00 เสมอ)
   - [ ] FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)
   - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
