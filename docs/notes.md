@@ -468,3 +468,26 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - `Intl.NumberFormat` / `DateTimeFormat` สร้างครั้งเดียวที่ระดับ module (สร้างใหม่ทุก render แพง) และระบุ `timeZone: 'Asia/Bangkok'` เสมอ — ไม่งั้นผู้ใช้ที่เครื่องตั้ง timezone อื่นจะเห็นวันผิด (test ตรวจกรณี 20:00 UTC = วันถัดไปในไทย)
 - `<img referrerPolicy="no-referrer">`: ไม่ส่ง URL หน้า admin ไปให้เว็บที่โฮสต์รูป
 - `<th>` (`TableHead`) ไม่ใช่ `<td>` ตัวหนา: screen reader อ่านหัวคอลัมน์ให้ทุกช่อง
+
+## 34. ฟอร์มสินค้า (`/admin/products/new`, `/admin/products/[id]/edit`)
+- **ค่าในฟอร์มเป็น string ทั้งหมด แล้ว Zod `transform` ตอน submit**: `<input>` คืน string เสมอ (แม้ `type="number"`) → schema มี 2 ฝั่ง: *input* (`z.input` = สิ่งที่ผู้ใช้พิมพ์ `"5"`, `""`) กับ *output* (`z.output` = body ของ API `5`, `null`) — RHF + `zodResolver` รู้จักทั้งคู่ `onSubmit` จึงได้ค่าที่แปลงแล้ว
+  - ช่องรูปว่าง → `null` (= ไม่มีรูป / ลบรูปเดิมตอนแก้ไข)
+  - `min(1, { abort: true })`: Zod 4 รันทุก check ต่อแม้ check ก่อนหน้าพัง → `""` จะได้ทั้ง "required" และ "ไม่ใช่ตัวเลข"; `abort` ให้หยุดที่ข้อแรก
+- **PATCH ส่งเฉพาะช่องที่แก้ (`dirtyFields` → `pickChanged`)** แทนการส่งทั้งฟอร์ม
+  - กัน **lost update**: Admin A กับ B เปิดหน้าแก้ไขพร้อมกัน A แก้ราคา B แก้ชื่อ — ถ้าส่งทุกช่อง B (กดทีหลัง) จะเขียนราคาเก่าทับของ A โดยไม่รู้ตัว
+  - backend ล็อกแถว + เช็ค peak เฉพาะเมื่อมี `totalStock` → แก้แค่ชื่อไม่ต้องล็อก
+  - ยังไม่กันกรณีแก้**ช่องเดียวกัน**พร้อมกัน (คนหลังชนะ) — ถ้าต้องกันจริงใช้ optimistic locking: ส่ง `updatedAt`/`version` ที่อ่านมา แล้ว `UPDATE ... WHERE id = ? AND version = ?` ถ้าไม่โดนแถวไหน → 409 (หลักเดียวกับการเปลี่ยนสถานะ Event)
+  - ปุ่ม Save ปิดไว้จนกว่าจะมีการแก้ (`isDirty`) และปิดต่อหลังสำเร็จ (`isSubmitSuccessful`) ระหว่างเปลี่ยนหน้า → กดซ้ำไม่ได้
+- **ค่าเริ่มต้นของฟอร์มอ่านครั้งเดียว**: TanStack Query refetch เบื้องหลัง (เช่นสลับแท็บกลับมา) ไม่ทำให้ฟอร์ม reset ทับสิ่งที่กำลังพิมพ์
+- **409 `STOCK_BELOW_RESERVED` แสดงใต้ช่อง stock** (`fieldForCode`) และบอก peak ไว้ล่วงหน้าใต้ช่อง — แต่ backend ยังเป็นคนตัดสิน (peak อาจเปลี่ยนหลังเปิดหน้า)
+- **`params` ใน Next 16 + cacheComponents**: ไม่มี `generateStaticParams` → `params` เป็นข้อมูลตอน runtime ต้องอ่านใน `<Suspense>`: `{params.then(({ id }) => <EditProduct id={id} />)}` → หัวข้อยังอยู่ใน static shell (build ขึ้น ◐ Partial Prerender)
+- **`encodeURIComponent(id)` ก่อนต่อ path**: id มาจาก URL ที่ผู้ใช้แก้ได้ — `/admin/products/..%2Fauth%2Fme/edit` ได้ id = `../auth/me` → ถ้าต่อตรงๆ จะกลายเป็น `fetch('/api/products/../auth/me')` ซึ่ง browser normalize เป็น `/api/auth/me` (client-side path traversal); encode แล้วเป็น segment เดียว → backend ตอบ 400 (ไม่ใช่ UUID)
+- `notFound()` ของ Next ใช้ได้ใน Server Component / Route Handler (เอกสารไม่ระบุ Client Component) → หน้า edit ที่ดึงข้อมูลฝั่ง browser แสดง "Product not found" เองเมื่อได้ 404/400
+- toast: `toast.add({ type: 'success', title })` จาก `components/ui/toast` (Base UI) — `<Toaster>` ครอบแอปใน `providers.tsx`
+- **บั๊กที่เจอ: แก้ไขครั้งที่ 2 แล้วปุ่ม Save กดไม่ได้** — cacheComponents ไม่ unmount หน้าที่ออกไป แต่ซ่อนด้วย React `<Activity>` (เก็บไว้สูงสุด 3 route) → state ทั้งหมดยังอยู่ (`docs/app/guides/preserving-ui-state.md`)
+  - หลัง Save: RHF ตั้ง `isSubmitSuccessful = true` (ใช้ปิดปุ่มกันกดซ้ำ) → `router.push` → กลับเข้าหน้าเดิมเจอฟอร์มตัวเดิมที่ยัง "ส่งสำเร็จแล้ว" → ปุ่มปิดตลอด; หน้า Add ก็ค้างค่าเก่าเหมือนกัน
+  - บั๊กแฝง: `defaultValues` ยังเป็นค่าก่อนแก้ครั้งแรก → รอบสอง `dirtyFields` นับช่องที่ save ไปแล้วว่า dirty ด้วย
+  - แก้: หลัง save สำเร็จ `setResetWhenHidden(ค่าที่ควรเป็น)` แล้ว cleanup ของ `useLayoutEffect` (รันตอน Activity ซ่อนหน้า) เรียก `form.reset(...)` — แก้ไข = ค่าที่เพิ่ง save (baseline ใหม่ของ `dirtyFields`), สร้าง = ฟอร์มว่าง
+  - reset **ตอนซ่อน** ไม่ใช่ทันที: ปุ่มยังปิดระหว่างเปลี่ยนหน้า; reset **เฉพาะหลัง save สำเร็จ**: ออกจากหน้ากลางคันแล้วกลับมา draft ยังอยู่ (ข้อดีของ Activity)
+  - ใช้ state ไม่ใช้ ref: lint ของ React Compiler (`react-hooks/refs`) ไม่ยอมให้ส่ง function ที่เขียน ref เข้า `form.handleSubmit(...)` ตอน render
+  - ทดสอบ: ไม่มี unit test (ต้อง render + navigation จริง) → ตรวจด้วยมือในเบราว์เซอร์

@@ -124,6 +124,9 @@ export function ProductList() {
                     <TableHead>Product</TableHead>
                     <TableHead className="text-right">Unit price</TableHead>
                     <TableHead className="text-right">Stock</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -146,6 +149,15 @@ export function ProductList() {
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {product.totalStock}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Link
+                          href={`/admin/products/${product.id}/edit`}
+                          className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                          aria-label={`Edit ${product.name}`}
+                        >
+                          Edit
+                        </Link>
                       </TableCell>
                     </TableRow>
                   ))}

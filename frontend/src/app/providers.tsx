@@ -8,6 +8,7 @@ import {
   QueryClientProvider,
 } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
+import { Toaster } from '@/components/ui/toast'
 import { authKeys } from '@/features/auth/queries'
 import { isUnauthorized } from '@/features/auth/session'
 import { ApiError } from '@/lib/api'
@@ -54,7 +55,7 @@ function makeQueryClient(): QueryClient {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={getQueryClient()}>
-      {children}
+      <Toaster>{children}</Toaster>
       <ReactQueryDevtools />
     </QueryClientProvider>
   )

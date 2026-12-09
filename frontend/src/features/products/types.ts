@@ -1,4 +1,5 @@
 // DTOs from the backend (backend/src/modules/products/products.dto.ts).
+import type { EventStatusValue } from '@/features/events/types'
 
 export type Product = {
   id: string
@@ -10,6 +11,33 @@ export type Product = {
   imageUrl: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** An event holding this product (toProductEventDto). Dates are ISO strings. */
+export type ProductEvent = {
+  id: string
+  name: string
+  status: EventStatusValue
+  prepareStartAt: string
+  startAt: string
+  endAt: string
+  returnDueAt: string
+  quantity: number
+}
+
+export type ProductDetail = Product & {
+  /** Most units held at the same time from now on: totalStock can't go below this. */
+  reservedPeak: number
+  events: ProductEvent[]
+}
+
+/** Body of POST /api/products; PATCH takes any subset of it. */
+export type ProductInput = {
+  name: string
+  totalStock: number
+  unitPrice: string
+  /** null clears the image. */
+  imageUrl: string | null
 }
 
 export type ProductListParams = {

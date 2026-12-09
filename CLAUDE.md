@@ -263,7 +263,7 @@ frontend/src/
 └─ proxy.ts              redirect ตาม role แบบ optimistic (UX เท่านั้น backend เช็คจริง)
 ```
 ชั้น: `page.tsx` → feature component → `queries.ts` → `api.ts` → `lib/api.ts` → rewrites → Express
-- component ห้าม `fetch` ตรง; `lib/api.ts` ไม่รู้จักฟีเจอร์
+- component ห้าม `fetch` ตรง; `lib/api.ts` ไม่รู้จักฟีเจอร์; id ที่มาจาก URL ต้อง `encodeURIComponent` ก่อนต่อ path ของ API
 - `apiFetch` (`lib/api.ts`, ใช้ `fetch` ไม่ใช้ axios/ky, `import 'client-only'`) เป็นคน refresh (ไม่ใช่ TanStack Query): 401 `UNAUTHORIZED` (browser ลบ access cookie ที่หมดอายุไปแล้ว) หรือ `TOKEN_EXPIRED` → `POST /api/auth/refresh` ครั้งเดียวต่อรอบ (single-flight) แล้วยิงซ้ำ 1 ครั้ง; refresh ได้ 409 `REFRESH_CONFLICT` → ถือว่าสำเร็จแล้วยิงซ้ำ; refresh ไม่ได้ → throw 401 (ให้ผู้เรียกพาไป login)
   - คืน body ทั้งก้อน (`ApiResponse<T>` = `{ data }`, `PaginatedResponse<T>` = `{ data, meta }`) → `features/*/api.ts` แกะเอง; error ทุกแบบเป็น `ApiError` (`status`, `code`, `details`, `retryAfter`; status 0 = network error)
 - UI: **shadcn/ui** (CLI แพ็กเกจ `shadcn` — **ไม่ใช่ `shadcn-ui` ที่ deprecated**; ติดตั้ง component ด้วย `npx shadcn@4 add <name>`) ฐานเป็น **Base UI** (`@base-ui/react`, preset `base-nova`) ไม่ใช่ Radix; `cn` import จาก `@/lib/utils`
@@ -272,7 +272,7 @@ frontend/src/
 - **filter / หน้า / ค้นหาของ list เก็บใน URL search params** (source of truth) → Back ใช้ได้ แชร์ลิงก์ได้; component ที่อ่าน `useSearchParams` อยู่ใน `<Suspense>` ส่วน page เป็น Server Component แสดงหัวข้อ (static shell); เปลี่ยน filter → `router.push` และกลับไปหน้า 1; ปุ่มเปลี่ยนหน้าเป็น `<Link>`
 - query key แบบลำดับชั้น (`productKeys.all` → `lists()` → `list(params)`) → invalidate `all` ครั้งเดียวรีเฟรชทุก list/detail; list ใช้ `placeholderData: keepPreviousData` (เปลี่ยนหน้าไม่กระพริบ)
 - รูปจาก URL ที่ผู้ใช้กรอก: `<img referrerPolicy="no-referrer">` ไม่ใช้ `next/image` (ต้องเปิด `remotePatterns` ทุกโดเมน = server เราเป็น image proxy ให้ใครก็ได้)
-- ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, code ที่ผูกกับช่องส่ง `{ fieldForCode: { EMAIL_TAKEN: 'email' } }`, อื่นๆ → `errors.root.server`); `<form noValidate>`
+- ฟอร์ม: React Hook Form + `zodResolver` + `<Controller>` ครอบ `<Field data-invalid>` / `<Input aria-invalid>` / `<FieldError>`; schema ใน `features/*/schemas.ts` ตรงกับ backend; submit พังให้เรียก `setServerErrors(form, error)` (`lib/form-errors.ts`: 400 → error รายช่องจาก `fieldErrors`, code ที่ผูกกับช่องส่ง `{ fieldForCode: { EMAIL_TAKEN: 'email' } }`, อื่นๆ → `errors.root.server`); `<form noValidate>`; หน้าแก้ไขส่ง PATCH เฉพาะ `dirtyFields` (`pickChanged`) กัน lost update; **cacheComponents เก็บหน้าที่ออกไปด้วย `<Activity>` (state ไม่หาย)** → ฟอร์มที่ submit แล้ว `router.push` ต้อง reset ใน cleanup ของ `useLayoutEffect` หลัง save สำเร็จ (ดู `ProductForm`, notes.md หัวข้อ 34)
 - หลัง mutation: ใช้ `invalidateQueries` เป็นหลัก; `setQueryData` เฉพาะเมื่อ response มีข้อมูลรูปเดียวกับ query ครบ (login/register → `authKeys.me`)
 - ข้อความบน UI เป็นภาษาอังกฤษ (ตรงกับ message จาก backend)
 - TanStack Query: `QueryClient` ตัวเดียวใน browser / ใหม่ทุก server render (`app/providers.tsx`); retry เฉพาะ network/5xx; query key อยู่ใน `features/*/queries.ts` (เช่น `authKeys.me`); ผู้ใช้ปัจจุบันใช้ `useMe()` เท่านั้น
