@@ -6,17 +6,21 @@ import { prisma } from '../../lib/prisma.js'
 import type { Db } from '../../lib/prisma.js'
 import { planSchedule, prepDaysOf, reschedule } from './domain/schedule.js'
 import { allowedActions, checkAction, EventAction } from './domain/status-machine.js'
+import type { Actor } from './domain/status-machine.js'
 import type { EventInput, ListEventsQuery } from './events.schemas.js'
 
 /**
  * The events a user may see. Outside it an event answers 404, not 403, so nobody can probe
  * whether an id belongs to someone else's event (IDOR).
  */
-function visibleTo(user: AccessTokenPayload): Prisma.EventWhereInput {
+export function visibleTo(user: AccessTokenPayload): Prisma.EventWhereInput {
   if (user.role === UserRole.CUSTOMER) return { customerId: user.userId }
   // A draft is the customer's unfinished work, not yet a request for staff.
   return { status: { not: EventStatus.DRAFT } }
 }
+
+/** The signed-in user as the state machine's actor. */
+export const asActor = (user: AccessTokenPayload): Actor => ({ type: 'USER', ...user })
 
 const itemSelect = {
   productId: true,
@@ -120,7 +124,7 @@ export const getEvent = async (
     event: rest,
     ...priceItems(event.status, items),
     prepDays: prepDaysOf(event),
-    allowedActions: allowedActions(event, { type: 'USER', ...user }, now),
+    allowedActions: allowedActions(event, asActor(user), now),
   }
 }
 
@@ -159,7 +163,7 @@ export const updateEvent = async (
 ) => {
   await prisma.$transaction(async (tx) => {
     const event = await lockVisibleEvent(tx, id, user)
-    assertAllowed(EventAction.EDIT, event, user, now)
+    assertAllowed(EventAction.EDIT, event, asActor(user), now)
     const items = await snapshotItems(tx, input.items)
 
     await tx.eventProductItem.deleteMany({ where: { eventId: id } })
@@ -182,7 +186,7 @@ export const updateEvent = async (
 export const deleteEvent = async (id: string, user: AccessTokenPayload, now = new Date()) => {
   await prisma.$transaction(async (tx) => {
     const event = await lockVisibleEvent(tx, id, user)
-    assertAllowed(EventAction.DELETE, event, user, now)
+    assertAllowed(EventAction.DELETE, event, asActor(user), now)
     await tx.event.delete({ where: { id } })
   })
 }
@@ -217,16 +221,16 @@ async function lockVisibleEvent(tx: Db, id: string, user: AccessTokenPayload) {
 }
 
 /**
- * Throws the HTTP error for a refused action, or returns the status it leads to.
- * FORBIDDEN → 403; WRONG_STATUS → 409 INVALID_STATUS; TOO_EARLY → 409 TOO_EARLY.
+ * Throws the HTTP error for a refused action, or returns the status it leads to (null = unchanged).
+ * FORBIDDEN → 403; WRONG_STATUS → 409 INVALID_STATUS; TOO_EARLY / TOO_LATE → 409 of that code.
  */
 export function assertAllowed(
   action: EventAction,
   event: Parameters<typeof checkAction>[1],
-  user: AccessTokenPayload,
+  actor: Actor,
   now: Date,
 ): EventStatus | null {
-  const check = checkAction(action, event, { type: 'USER', ...user }, now)
+  const check = checkAction(action, event, actor, now)
   if (check.ok) return check.to
 
   const verb = action.toLowerCase().replaceAll('_', ' ')
@@ -239,6 +243,8 @@ export function assertAllowed(
       })
     case 'TOO_EARLY':
       throw conflict(`Too early to ${verb} this event`, 'TOO_EARLY')
+    case 'TOO_LATE':
+      throw conflict(`Too late to ${verb} this event: change its dates first`, 'TOO_LATE')
   }
 }
 

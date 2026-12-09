@@ -48,7 +48,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - **ลบจริงได้เฉพาะ DRAFT** สถานะอื่นใช้ยกเลิก (CANCELLED)
 - เห็นเหตุผลที่ถูก reject
 - วันเวลาบนฟอร์มกรอกด้วย `<input type="datetime-local">` และ**ตีความเป็นเวลาไทย (+07:00) เสมอ** ไม่ว่าเครื่องผู้ใช้ตั้ง timezone อะไร
-- ห้ามของานที่เตรียมไม่ทัน: `prepareStartAt` ต้องไม่อยู่ในอดีต (เช็คตอนสร้าง, แก้ไข, submit); `prepDays` 0–30
+- ห้ามของานที่เตรียมไม่ทัน: `prepareStartAt` ต้องไม่อยู่ในอดีต (เช็คตอนสร้าง, แก้ไข, submit); `prepDays` 0–30 — DRAFT/REJECTED ที่เลย `prepareStartAt` แล้ว submit ไม่ได้ (409 `TOO_LATE`, ปุ่มหายจาก `allowedActions`) ต้องแก้วันก่อน
 - รายการอุปกรณ์ 1–20 รายการต่องาน, จำนวน 1–1,000 ต่อรายการ, ห้ามสินค้าซ้ำ; สร้าง/แก้ด้วยสินค้าที่ถูกลบแล้ว → 409 `PRODUCT_UNAVAILABLE` (`details.productIds`) — DRAFT เดิมที่สินค้าถูกลบทีหลังเปิดดูได้พร้อมคำเตือน แต่ต้องเอาออกก่อน submit
 - หน้า `/my-events`: filter สถานะ + แบ่งหน้า 10 ต่อหน้าใน URL เรียงตาม `startAt` ล่าสุดก่อน
 
@@ -88,6 +88,7 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - ฟอร์มสร้าง Event: แสดงของว่าง (เพื่อ UX เท่านั้น ไม่ได้รับประกันว่าจองได้) — รายชื่อสินค้าจาก `GET /products`, จำนวนว่างจาก `GET /products/availability?startAt=&endAt=&prepDays=` (บังคับครบ 3 ค่า; backend คำนวณช่วงจองเองด้วย `planSchedule` → FE ไม่รู้กฎ +5 วัน)
 - ตอน Submit: เช็คแบบไม่ล็อก ถ้าไม่พอให้เตือน
 - ตอน Approve: **เช็คจริง** ใน transaction + `SELECT ... FOR UPDATE` ล็อกแถว Product (เรียงตาม productId กัน deadlock)
+- **ลำดับล็อกทั้งระบบ: แถว Event ก่อน แล้วแถว Product เรียงตาม id** — `transitionStatus` ทำ `UPDATE` สถานะ (ได้ล็อก Event) ก่อนรัน hook ที่ล็อก Product
 - เช็คซ้ำเมื่อ: Staff ปรับวันเตรียมหรือวันคืน, Admin ลด stock
 - ของที่ถูกใช้ = ผลรวม quantity ของ EventItem ที่ Event อยู่ในสถานะจองจริงและช่วงเวลาทับกัน (`a.start < b.end AND a.end > b.start`) — version แรกใช้ผลรวม (ปลอดภัย ไม่จองเกินแน่นอน) แต่อาจคิดว่าของไม่พอทั้งที่จริงพอ อัปเกรดเป็นคำนวณ peak รายวันได้ทีหลัง
 - **ของที่ยังไม่คืนนับว่าจองต่อไม่มีกำหนดจนกว่าจะ RETURNED**: Event ในสถานะจองจริงที่เลย `returnDueAt` แล้ว (OVERDUE หรือ cron ยังไม่ทันเปลี่ยน) ให้ถือว่าช่วงจองสิ้นสุดที่ ∞ ไม่ใช่ `returnDueAt` — ไม่งั้นระบบจะคิดว่าของว่างทั้งที่ของยังอยู่ข้างนอก (ใช้ทั้งตอนลด stock และตอน approve)
@@ -239,7 +240,8 @@ backend/src/
 - Rate limit เฉพาะ endpoint: สร้างใน `middlewares/rate-limit.ts` ด้วย `createLimiter` แล้ววางใน route **ก่อน** `validate()`
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format`, `npm test` ก่อน commit
 - Test: Vitest 5 (`npm test`) — `*.test.ts` วางข้างไฟล์; unit test เน้น domain (pure function ไม่ต้องมี DB); `tsconfig.build.json` ตัดไฟล์ test ออกจาก `dist` (typecheck/lint ยังครอบไฟล์ test)
-- Domain สถานะ: `modules/events/domain/status-machine.ts` — ตาราง `RULES` (action → from, to, who, notBefore) ตัวเดียวใช้ทั้ง `allowedActions` (ปุ่มบน FE) และ `checkAction` (ก่อนเปลี่ยนจริง) → คืนเหตุผล `FORBIDDEN` (403) / `WRONG_STATUS` / `TOO_EARLY` (409) ให้ service แปลงเป็น `AppError`; เช็ค who ก่อน status; role ต้องตรงด้วยไม่ใช่แค่ id
+- Domain สถานะ: `modules/events/domain/status-machine.ts` — ตาราง `RULES` (action → from, to, who, notBefore, notAfter) ตัวเดียวใช้ทั้ง `allowedActions` (ปุ่มบน FE) และ `checkAction` (ก่อนเปลี่ยนจริง) → คืนเหตุผล `FORBIDDEN` (403) / `WRONG_STATUS` / `TOO_EARLY` / `TOO_LATE` (409) ให้ service แปลงเป็น `AppError`; เช็ค who ก่อน status; role ต้องตรงด้วยไม่ใช่แค่ id
+- เปลี่ยนสถานะ: `modules/events/events.transitions.ts` — **ทุก action (รวม cron) เรียก `transitionStatus(id, action, actor, { data, note, hook })`** (state machine → `UPDATE ... WHERE status, assignee` → hook → history); ใหม่ใน Step 5 = เพิ่ม function ที่ส่ง hook ของตัวเอง ไม่เขียน UPDATE สถานะเอง
 - Domain วันที่: `modules/events/domain/schedule.ts` — `planSchedule` (งานใหม่), `reschedule` (ลูกค้าแก้), `prepDaysOf`; 1 วัน = 24 ชม. คงที่ (ไทยไม่มี DST)
 - Domain การจอง: `modules/events/domain/reservations.ts` — export แค่ `RESERVING_STATUSES` และ `peakReserved(items, { from, to | null }, now)` ซึ่งรับแถวจาก DB (`status`, `prepareStartAt`, `returnDueAt`, `quantity`) แล้วใช้กฎทั้งหมดเอง (กรองสถานะ, ยังไม่คืน → ∞, half-open, sweep line) → ผู้เรียกข้ามกฎไม่ได้; ข้างในใช้ epoch ms เพื่อให้แทน "ไม่มีวันจบ" ด้วย `Infinity` ได้
 - import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
@@ -301,9 +303,9 @@ frontend/src/
   - [x] BE-6: `GET /products/availability` (ประกาศก่อน `/:id`)
   - [x] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
   - [x] BE-8: `POST`/`PATCH`/`DELETE /events` — ตอนแก้ล็อกแถว Event (`FOR UPDATE`) ก่อนเช็คสถานะ กันชนกับ start-review
-  - [ ] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
+  - [x] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
   - [ ] FE-9: `features/events/` + `/my-events` · FE-10: `<EventForm>` · FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)
-  - [ ] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
+  - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
   - [ ] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้

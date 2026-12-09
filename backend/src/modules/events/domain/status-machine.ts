@@ -47,6 +47,8 @@ type Rule = {
   who: readonly Who[]
   /** Not allowed before this moment. */
   notBefore?: (event: EventSnapshot) => Date
+  /** Not allowed after this moment. */
+  notAfter?: (event: EventSnapshot) => Date
 }
 
 const S = EventStatus
@@ -60,7 +62,13 @@ const STAFF_ONLY: readonly Who[] = ['ASSIGNEE', 'ADMIN']
 const RULES: Record<EventAction, Rule> = {
   EDIT: { from: EDITABLE, who: ['OWNER'] },
   DELETE: { from: [S.DRAFT], who: ['OWNER'] },
-  SUBMIT: { from: [S.DRAFT, S.REJECTED], to: S.SUBMITTED, who: ['OWNER'] },
+  // Too late once preparation should have started: the customer must move the dates first.
+  SUBMIT: {
+    from: [S.DRAFT, S.REJECTED],
+    to: S.SUBMITTED,
+    who: ['OWNER'],
+    notAfter: (event) => event.prepareStartAt,
+  },
   CANCEL: { from: CANCELLABLE, to: S.CANCELLED, who: ['OWNER'] },
   START_REVIEW: { from: [S.SUBMITTED], to: S.UNDER_REVIEW, who: ['CLAIMER', 'ADMIN'] },
   APPROVE: { from: [S.UNDER_REVIEW], to: S.APPROVED, who: STAFF_ONLY },
@@ -91,8 +99,8 @@ const RULES: Record<EventAction, Rule> = {
 
 const ALL_ACTIONS = Object.keys(RULES) as EventAction[]
 
-/** Why an action is refused: FORBIDDEN → 403; WRONG_STATUS and TOO_EARLY → 409. */
-export type Denial = 'FORBIDDEN' | 'WRONG_STATUS' | 'TOO_EARLY'
+/** Why an action is refused: FORBIDDEN → 403; the others → 409. */
+export type Denial = 'FORBIDDEN' | 'WRONG_STATUS' | 'TOO_EARLY' | 'TOO_LATE'
 
 export type ActionCheck = { ok: true; to: EventStatus | null } | { ok: false; reason: Denial }
 
@@ -110,6 +118,7 @@ export function checkAction(
   if (!rule.who.some((who) => isActor(who, actor, event))) return { ok: false, reason: 'FORBIDDEN' }
   if (!rule.from.includes(event.status)) return { ok: false, reason: 'WRONG_STATUS' }
   if (rule.notBefore && now < rule.notBefore(event)) return { ok: false, reason: 'TOO_EARLY' }
+  if (rule.notAfter && now > rule.notAfter(event)) return { ok: false, reason: 'TOO_LATE' }
   return { ok: true, to: rule.to ?? null }
 }
 

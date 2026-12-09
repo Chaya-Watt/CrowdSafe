@@ -551,3 +551,19 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **สินค้าที่ไม่มีอยู่หรือถูกลบ → 409 `PRODUCT_UNAVAILABLE`** พร้อม `productIds` ทุกตัว (ไม่หยุดที่ตัวแรก) → ฟอร์มชี้ได้ทีเดียวว่าต้องเอาตัวไหนออก
 - **สินค้าซ้ำ → 400 จาก Zod** ก่อนถึง DB (มี unique constraint ใน DB รับอีกชั้น แต่ข้อความจาก Zod ชัดกว่า P2002)
 - สคริปต์ทดสอบ: การต่อ JSON ใน shell พังง่าย (quote ซ้อน) → ใช้ Node script (`fetch` + `JSON.stringify`) สำหรับ request ที่มี body ซับซ้อน
+
+## 41. เปลี่ยนสถานะ: `transitionStatus`, submit, cancel (`events.transitions.ts`)
+- **ทางเดียวที่เปลี่ยนสถานะได้**: ทุก action (และ cron ใน Step 5) เรียก `transitionStatus` → state machine, การกันชนกัน และ history ข้ามไม่ได้
+- **Optimistic concurrency** (`UPDATE ... WHERE id = ? AND status = <ที่อ่านได้> AND assigned_staff_id = <ที่อ่านได้>`): ไม่ล็อกตอนอ่าน แต่ตอนเขียนเช็คว่าสิ่งที่ใช้ตัดสินยังเหมือนเดิม — 0 แถว = มีคนเปลี่ยนไปก่อน → 409 `STATUS_CHANGED`
+  - ทดสอบ: กด submit พร้อมกัน 2 ครั้ง → 200 + 409 `STATUS_CHANGED`, history มีแถวเดียว (ไม่ submit ซ้ำ)
+  - ทำไมใส่ assignee ด้วย: กฎของ Staff ขึ้นกับว่าใครรับผิดชอบ — ถ้า Admin เปลี่ยนคนรับผิดชอบระหว่างนั้น การตัดสินเดิมใช้ไม่ได้แล้ว
+  - เทียบกับ BE-8 (pessimistic, `FOR UPDATE` ก่อนอ่าน): การแก้งานมีหลายคำสั่งจึงต้องถือล็อกตลอด; การเปลี่ยนสถานะเป็น UPDATE คำสั่งเดียว → optimistic พอและไม่ต้องถือล็อกระหว่างเช็ค
+- **hook ทำงานหลัง UPDATE ใน transaction เดียวกัน**: hook throw → rollback ทั้งหมด รวมสถานะที่เพิ่งเปลี่ยน (ทดสอบ: submit DRAFT ที่มีสินค้าถูกลบ → 409 และสถานะยังเป็น DRAFT, history ไม่เพิ่ม)
+- **ลำดับล็อก Event → Product (กัน deadlock)**: UPDATE สถานะได้ล็อกแถว Event ก่อน แล้ว hook ค่อยล็อก Product `ORDER BY id FOR UPDATE` — ถ้าทุก transaction ล็อกตามลำดับเดียวกัน จะไม่มีวงรอกันเป็นวงกลม (deadlock ต้องมี A รอ B และ B รอ A)
+- **ปิด race "ลบสินค้า vs submit"** (TODO ของ Step 4): submit ล็อกแถวสินค้าแล้วค่อยเช็ค `isActive`; DELETE ล็อกแถวเดียวกันแล้วค่อยนับงาน SUBMITTED+ → ฝั่งที่มาทีหลังรอ แล้วเห็นผลของอีกฝั่ง
+  - ทดสอบยิงพร้อมกัน: ลบชนะ → submit 409 `PRODUCT_UNAVAILABLE`; หน่วง DELETE 5–40ms ให้ submit ชนะ → ลบ 409 `PRODUCT_IN_USE` — ไม่มีรอบไหนสำเร็จทั้งคู่
+  - ทำไมเห็นกันได้: PostgreSQL ระดับ READ COMMITTED (ค่าเริ่มต้น) — แต่ละคำสั่งเห็นข้อมูลที่ commit แล้ว ณ ตอนเริ่มคำสั่งนั้น; ฝั่งที่รอล็อกจะอ่านหลังอีกฝั่ง commit จึงเห็นค่าใหม่
+- **warnings ไม่บล็อก submit**: ของไม่พอแค่เตือน (Staff เป็นคนตัดสิน และอาจมีงานอื่นถูกยกเลิกก่อน approve); approve (Step 5) คือที่เช็คจริง — ใช้ `freeUnits` ตัวเดียวกับ `GET /products/availability`
+- **`TOO_LATE` อยู่ใน state machine** (`notAfter: prepareStartAt` ของ SUBMIT) ไม่ใช่ใน service → ปุ่ม Submit หายจาก `allowedActions` เองเมื่อเลยเวลา (ทดสอบโดยใช้ psql เลื่อน `prepare_start_at` ของ DRAFT ทดสอบไปเมื่อวาน เพราะผ่าน API สร้างแบบนั้นไม่ได้)
+- `assertAllowed` มี `switch` ครอบทุก `Denial` และ TypeScript ฟ้องทันทีเมื่อเพิ่ม `TOO_LATE` แล้วยังไม่จัดการ (exhaustiveness check จาก return type ที่ไม่รวม `undefined`)
+- submit ล้าง `rejectReason` เดิม: ส่งใหม่แล้วไม่ควรเห็นเหตุผลเก่าค้าง — เหตุผลยังอยู่ใน `note` ของ history ตอน reject

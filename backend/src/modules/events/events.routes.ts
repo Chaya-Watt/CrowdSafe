@@ -25,3 +25,7 @@ eventsRouter.post('/', customerOnly, validate(createEventSchema), eventsControll
 eventsRouter.get('/:id', validate(eventIdSchema), eventsController.getById)
 eventsRouter.patch('/:id', customerOnly, validate(updateEventSchema), eventsController.update)
 eventsRouter.delete('/:id', customerOnly, validate(eventIdSchema), eventsController.remove)
+
+// Status actions: each calls transitionStatus, which checks the state machine.
+eventsRouter.post('/:id/submit', customerOnly, validate(eventIdSchema), eventsController.submit)
+eventsRouter.post('/:id/cancel', customerOnly, validate(eventIdSchema), eventsController.cancel)

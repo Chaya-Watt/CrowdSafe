@@ -9,6 +9,7 @@ import {
   updateEventSchema,
 } from './events.schemas.js'
 import * as eventsService from './events.service.js'
+import * as eventsTransitions from './events.transitions.js'
 
 // GET /api/events
 export const list: RequestHandler = async (req, res) => {
@@ -46,4 +47,19 @@ export const remove: RequestHandler = async (req, res) => {
   const { params } = getValidated(req, eventIdSchema)
   await eventsService.deleteEvent(params.id, getAuthUser(req))
   res.status(204).end()
+}
+
+// POST /api/events/:id/submit
+export const submit: RequestHandler = async (req, res) => {
+  const { params } = getValidated(req, eventIdSchema)
+  const { detail, warnings } = await eventsTransitions.submitEvent(params.id, getAuthUser(req))
+  // Short stock doesn't block submitting: the warnings tell the customer what staff will see.
+  res.json({ data: toEventDetailDto(detail), warnings })
+}
+
+// POST /api/events/:id/cancel
+export const cancel: RequestHandler = async (req, res) => {
+  const { params } = getValidated(req, eventIdSchema)
+  const detail = await eventsTransitions.cancelEvent(params.id, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
 }

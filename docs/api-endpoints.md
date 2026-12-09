@@ -112,14 +112,16 @@ backend คำนวณจาก **สถานะปัจจุบัน + rol
 ## Events — เปลี่ยนสถานะ (actions)
 
 ทุก action เรียก service `transitionStatus(eventId, action, actor)`:
-1. เช็คสิทธิ์และสถานะตาม state machine (ไม่ผ่าน → 403 หรือ 409)
-2. `UPDATE ... WHERE id = ? AND status = <สถานะเดิม>` — อัปเดต 0 แถว = มีคนเปลี่ยนไปก่อน → 409
-3. บันทึก `event_status_histories` (cron ใช้ `changedById = null`)
+1. เช็คสิทธิ์และสถานะตาม state machine (`FORBIDDEN` → 403; `INVALID_STATUS` / `TOO_EARLY` / `TOO_LATE` → 409)
+2. `UPDATE ... WHERE id = ? AND status = <สถานะเดิม> AND assigned_staff_id = <เดิม>` — อัปเดต 0 แถว = มีคนเปลี่ยนไปก่อน → 409 `STATUS_CHANGED`
+3. งานเฉพาะของ action (เช่น submit เช็คสินค้า, approve เช็คของ) — throw แล้ว rollback ทั้งหมดรวมสถานะ
+4. บันทึก `event_status_histories` (cron ใช้ `changedById = null`)
+- ลำดับล็อก: แถว Event (โดย UPDATE ข้อ 2) ก่อน แล้วค่อยแถว Product เรียงตาม id → ไม่มี deadlock
 
 | Method | Path | ใคร | จากสถานะ → ไป | หมายเหตุ |
 |---|---|---|---|---|
-| POST | `/events/:id/submit` | C (เจ้าของ) | DRAFT, REJECTED → SUBMITTED | snapshot ราคาใหม่; เช็คของว่างแบบไม่ล็อก — ถ้าไม่พอตอบสำเร็จพร้อม `warnings` |
-| POST | `/events/:id/cancel` | C (เจ้าของ) | DRAFT, SUBMITTED, UNDER_REVIEW, REJECTED, APPROVED → CANCELLED | ถ้าเคย APPROVED ของจะถูกปล่อยคืนเอง (คำนวณจากสถานะ) |
+| POST | `/events/:id/submit` | C (เจ้าของ) | DRAFT, REJECTED → SUBMITTED | **ทำได้จนถึง `prepareStartAt`** (เลยแล้ว → 409 `TOO_LATE` ให้แก้วันก่อน) · ล็อกแถว Product (เรียง id) แล้วเช็ค `isActive` → ถูกลบ → 409 `PRODUCT_UNAVAILABLE` (rollback ทั้งหมด) · snapshot ชื่อ/ราคาใหม่ · ล้าง `rejectReason` · ของไม่พอ**ไม่บล็อก** → `{ data, warnings: [{ productId, productName, requested, available }] }` |
+| POST | `/events/:id/cancel` | C (เจ้าของ) | DRAFT, SUBMITTED, UNDER_REVIEW, REJECTED, APPROVED → CANCELLED | ถ้าเคย APPROVED ของจะถูกปล่อยคืนเอง (CANCELLED ไม่ใช่สถานะจอง) → `{ data }` |
 | POST | `/events/:id/start-review` | S, A | SUBMITTED → UNDER_REVIEW | ตั้ง `assignedStaffId = ผู้กด` |
 | POST | `/events/:id/approve` | S (คนรับผิดชอบ), A | UNDER_REVIEW → APPROVED | **transaction + `SELECT ... FOR UPDATE` บน products (เรียงตาม id)** · ของไม่พอ → 409 `INSUFFICIENT_STOCK` |
 | POST | `/events/:id/reject` | S (คนรับผิดชอบ), A | UNDER_REVIEW → REJECTED | body `{ reason }` **บังคับ** → เก็บใน `rejectReason` และ `note` ของ history |

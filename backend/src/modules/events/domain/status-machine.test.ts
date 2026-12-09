@@ -44,7 +44,8 @@ describe('allowedActions', () => {
     [S.RETURNED, []],
     [S.CANCELLED, []],
   ])('owner on %s', (status, expected) => {
-    expect(allowedActions(event(status), owner, NOW)).toEqual(expected)
+    // Preparation still ahead, so submitting isn't too late.
+    expect(allowedActions(event(status, { prepareStartAt: day(2) }), owner, NOW)).toEqual(expected)
   })
 
   it.each([
@@ -142,6 +143,17 @@ describe('checkAction', () => {
     expect(checkAction(A.PREPARE, later, assignee, day(2)).ok).toBe(true)
   })
 
+  it('refuses to submit once preparation should have started', () => {
+    const draft = event(S.DRAFT, { prepareStartAt: day(2) })
+    expect(checkAction(A.SUBMIT, draft, owner, day(2)).ok).toBe(true)
+    expect(checkAction(A.SUBMIT, draft, owner, new Date(day(2).getTime() + 1))).toEqual({
+      ok: false,
+      reason: 'TOO_LATE',
+    })
+    // Editing stays open, so the customer can move the dates and then submit.
+    expect(allowedActions(event(S.DRAFT), owner, NOW)).toEqual([A.EDIT, A.DELETE, A.CANCEL])
+  })
+
   it('refuses to mark overdue before the return is due', () => {
     const awaiting = event(S.AWAITING_RETURN)
     expect(checkAction(A.MARK_OVERDUE, awaiting, assignee, NOW)).toEqual({
@@ -161,17 +173,18 @@ describe('checkAction', () => {
   })
 
   it('follows the happy path from draft to returned', () => {
+    // Submitted before preparation starts (day -1), prepared and returned after.
     const path = [
-      [A.SUBMIT, owner, S.DRAFT, S.SUBMITTED],
-      [A.START_REVIEW, assignee, S.SUBMITTED, S.UNDER_REVIEW],
-      [A.APPROVE, assignee, S.UNDER_REVIEW, S.APPROVED],
-      [A.PREPARE, assignee, S.APPROVED, S.PREPARING],
-      [A.DEPLOY, assignee, S.PREPARING, S.DEPLOYED],
-      [A.AWAIT_RETURN, assignee, S.DEPLOYED, S.AWAITING_RETURN],
-      [A.RETURN, assignee, S.AWAITING_RETURN, S.RETURNED],
+      [A.SUBMIT, owner, S.DRAFT, S.SUBMITTED, day(-2)],
+      [A.START_REVIEW, assignee, S.SUBMITTED, S.UNDER_REVIEW, day(-2)],
+      [A.APPROVE, assignee, S.UNDER_REVIEW, S.APPROVED, day(-2)],
+      [A.PREPARE, assignee, S.APPROVED, S.PREPARING, NOW],
+      [A.DEPLOY, assignee, S.PREPARING, S.DEPLOYED, NOW],
+      [A.AWAIT_RETURN, assignee, S.DEPLOYED, S.AWAITING_RETURN, NOW],
+      [A.RETURN, assignee, S.AWAITING_RETURN, S.RETURNED, NOW],
     ] as const
-    for (const [action, actor, from, to] of path) {
-      expect(checkAction(action, event(from), actor, NOW)).toEqual({ ok: true, to })
+    for (const [action, actor, from, to, at] of path) {
+      expect(checkAction(action, event(from), actor, at)).toEqual({ ok: true, to })
     }
   })
 })

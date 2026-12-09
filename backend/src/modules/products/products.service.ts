@@ -99,19 +99,34 @@ export const getAvailability = async (
 ) => {
   // The backend owns the window rules (prep days before, return grace after); the form doesn't.
   const { prepareStartAt: from, returnDueAt: to } = planSchedule(input)
+  const free = await freeUnits(db, { from, to }, now)
+  const availability = [...free].map(([productId, available]) => ({ productId, available }))
+  return { availability, window: { from, to } }
+}
 
+/**
+ * Free units per active product in `window` (productId → units), in product list order.
+ * Pass `productIds` to check only those. Events that don't hold stock (e.g. SUBMITTED) don't count.
+ */
+export async function freeUnits(
+  db: Db,
+  window: { from: Date; to: Date },
+  now: Date,
+  productIds?: string[],
+): Promise<Map<string, number>> {
+  const productFilter = productIds && { id: { in: productIds } }
   const [products, items] = await Promise.all([
     db.product.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...productFilter },
       select: { id: true, totalStock: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     }),
     db.eventProductItem.findMany({
       where: {
-        product: { isActive: true },
+        product: { isActive: true, ...productFilter },
         // Only a start bound: an unreturned item stays held past its returnDueAt, so the end
         // can't be filtered in SQL. peakReserved applies that rule.
-        event: { status: { in: [...RESERVING_STATUSES] }, prepareStartAt: { lt: to } },
+        event: { status: { in: [...RESERVING_STATUSES] }, prepareStartAt: { lt: window.to } },
       },
       select: {
         productId: true,
@@ -122,16 +137,17 @@ export const getAvailability = async (
   ])
 
   const itemsByProduct = Map.groupBy(items, (item) => item.productId)
-  const availability = products.map(({ id, totalStock }) => {
-    const held = (itemsByProduct.get(id) ?? []).map(({ quantity, event }) => ({
-      quantity,
-      ...event,
-    }))
-    const peak = peakReserved(held, { from, to }, now)
-    // Can exceed stock: a late return overlaps events approved for after it was due.
-    return { productId: id, available: Math.max(0, totalStock - peak) }
-  })
-  return { availability, window: { from, to } }
+  return new Map(
+    products.map(({ id, totalStock }) => {
+      const held = (itemsByProduct.get(id) ?? []).map(({ quantity, event }) => ({
+        quantity,
+        ...event,
+      }))
+      const peak = peakReserved(held, window, now)
+      // Can exceed stock: a late return overlaps events approved for after it was due.
+      return [id, Math.max(0, totalStock - peak)]
+    }),
+  )
 }
 
 export const createProduct = (input: CreateProductInput, db: Db = prisma) =>
