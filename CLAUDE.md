@@ -60,8 +60,9 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - ทำได้ทุกอย่างเหมือน Staff กับทุกงาน + เปลี่ยนคนรับผิดชอบ
 - สร้างบัญชี Staff: **ยังไม่ทำหน้า UI** ใช้ seed แทน
 - จัดการอุปกรณ์: เพิ่ม/ลบ, เพิ่ม/ลดจำนวน stock
-- ลดจำนวน stock ต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคตไม่ได้
-- ลบอุปกรณ์: (1) ห้ามลบถ้ามี Event ในสถานะ SUBMITTED ถึง OVERDUE ใช้อยู่ (2) ใช้ soft delete ด้วย `isActive = false` อุปกรณ์จะหายจากหน้าสร้าง Event แต่ประวัติยังอยู่ ส่วน DRAFT ที่มีอุปกรณ์นี้จะแสดงคำเตือนว่าอุปกรณ์นี้ไม่มีให้บริการแล้ว
+- ลดจำนวน stock ต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคตไม่ได้ — "สูงสุด" = **peak** (จำนวนที่ใช้พร้อมกันมากที่สุด คำนวณแบบ sweep line) ไม่ใช่ผลรวมทุกงาน
+- ลบอุปกรณ์: (1) ห้ามลบถ้ามี Event ในสถานะ SUBMITTED ถึง OVERDUE ใช้อยู่ (2) ใช้ soft delete ด้วย `isActive = false` อุปกรณ์จะหายจากหน้าสร้าง Event แต่ประวัติยังอยู่ ส่วน DRAFT ที่มีอุปกรณ์นี้จะแสดงคำเตือนว่าอุปกรณ์นี้ไม่มีให้บริการแล้ว (3) กู้คืนได้ (`isActive = true`)
+- รายการสินค้าแบ่งหน้าเหมือน list อื่น (หน้า Admin แสดง 10 ต่อหน้า) เรียงตามชื่อ + id; รูปสินค้า version แรกรับแค่ URL `https://` (อัปเกรดเป็นอัปโหลดผ่าน presigned URL ไป object storage ได้ใน Step 6)
 
 ### ราคาและ snapshot
 - สินค้ามีราคาต่อชิ้น (unitPrice) ไม่คิดตามวัน; ค่าใช้จ่ายรวม = Σ(quantity × unitPrice)
@@ -82,9 +83,12 @@ CANCELLED: ยกเลิกได้จาก DRAFT, SUBMITTED, UNDER_REVIEW, 
 - ตอน Approve: **เช็คจริง** ใน transaction + `SELECT ... FOR UPDATE` ล็อกแถว Product (เรียงตาม productId กัน deadlock)
 - เช็คซ้ำเมื่อ: Staff ปรับวันเตรียมหรือวันคืน, Admin ลด stock
 - ของที่ถูกใช้ = ผลรวม quantity ของ EventItem ที่ Event อยู่ในสถานะจองจริงและช่วงเวลาทับกัน (`a.start < b.end AND a.end > b.start`) — version แรกใช้ผลรวม (ปลอดภัย ไม่จองเกินแน่นอน) แต่อาจคิดว่าของไม่พอทั้งที่จริงพอ อัปเกรดเป็นคำนวณ peak รายวันได้ทีหลัง
+- **ของที่ยังไม่คืนนับว่าจองต่อไม่มีกำหนดจนกว่าจะ RETURNED**: Event ในสถานะจองจริงที่เลย `returnDueAt` แล้ว (OVERDUE หรือ cron ยังไม่ทันเปลี่ยน) ให้ถือว่าช่วงจองสิ้นสุดที่ ∞ ไม่ใช่ `returnDueAt` — ไม่งั้นระบบจะคิดว่าของว่างทั้งที่ของยังอยู่ข้างนอก (ใช้ทั้งตอนลด stock และตอน approve)
 
 ### Seed data
 - Customer 2, Staff 2, Admin 1 + อุปกรณ์ตัวอย่าง + Event ตัวอย่างหลายสถานะ
+- `backend/src/db/seed.ts` รันด้วย `npm run db:seed` (**ล้างข้อมูลทุกตารางก่อน**, ไม่รันเมื่อ `NODE_ENV=production`); บัญชี `customer1|customer2|staff1|staff2|admin@crowdsafe.test` รหัส `Password123!`
+- สินค้า 20 ชิ้น (active, 2 หน้า) + 1 ชิ้นที่ลบแล้ว; Event 6 งาน (APPROVED, PREPARING, DEPLOYED, OVERDUE, SUBMITTED, DRAFT ที่ใช้สินค้าที่ลบแล้ว) วันที่คำนวณจากวันนี้ — ตั้งใจให้ CCTV Kit มีผลรวม 7 แต่ peak 4 และ PPE Camera ถูก OVERDUE ถือไว้ 4
 
 ## Tech Stack
 - **Frontend**: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui + React Hook Form + Zod
