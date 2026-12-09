@@ -34,14 +34,27 @@ eventsRouter.delete('/:id', customerOnly, validate(eventIdSchema), eventsControl
 eventsRouter.post('/:id/submit', customerOnly, validate(eventIdSchema), eventsController.submit)
 eventsRouter.post('/:id/cancel', customerOnly, validate(eventIdSchema), eventsController.cancel)
 
-// Only checks that :id is a UUID. Who may act is staffOnly plus the state machine.
-const validateId = validate(eventIdSchema)
-eventsRouter.post('/:id/start-review', staffOnly, validateId, eventsController.startReview)
+eventsRouter.post(
+  '/:id/start-review',
+  staffOnly,
+  validate(eventIdSchema),
+  eventsController.startReview,
+)
 eventsRouter.post('/:id/reject', staffOnly, validate(rejectEventSchema), eventsController.reject)
-eventsRouter.post('/:id/prepare', staffOnly, validateId, eventsController.prepare)
-eventsRouter.post('/:id/deploy', staffOnly, validateId, eventsController.deploy)
-eventsRouter.post('/:id/await-return', staffOnly, validateId, eventsController.awaitReturn)
-eventsRouter.post('/:id/mark-overdue', staffOnly, validateId, eventsController.markOverdue)
+eventsRouter.post('/:id/prepare', staffOnly, validate(eventIdSchema), eventsController.prepare)
+eventsRouter.post('/:id/deploy', staffOnly, validate(eventIdSchema), eventsController.deploy)
+eventsRouter.post(
+  '/:id/await-return',
+  staffOnly,
+  validate(eventIdSchema),
+  eventsController.awaitReturn,
+)
+eventsRouter.post(
+  '/:id/mark-overdue',
+  staffOnly,
+  validate(eventIdSchema),
+  eventsController.markOverdue,
+)
 eventsRouter.post(
   '/:id/return',
   staffOnly,
