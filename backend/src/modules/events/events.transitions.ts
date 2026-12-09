@@ -79,6 +79,27 @@ export type StockWarning = {
   available: number
 }
 
+type RequestedItem = { productId: string; productName: string; quantity: number }
+
+/**
+ * Locks the product rows (SELECT ... FOR UPDATE), sorted by id like every product lock, so two
+ * transactions can't deadlock. Call after the event row is locked (transitionStatus's UPDATE).
+ * Anyone changing stock or deleting one of these products now waits for this transaction.
+ */
+async function lockProducts(tx: Db, productIds: string[]) {
+  const sorted = productIds.toSorted()
+  await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${sorted}::uuid[]) ORDER BY id FOR UPDATE`
+}
+
+/** The items asking for more than is free (a product missing from `free` has none free). */
+const findShortages = (items: RequestedItem[], free: Map<string, number>): StockWarning[] =>
+  items.flatMap(({ productId, productName, quantity }) => {
+    const available = free.get(productId) ?? 0
+    return quantity <= available ? [] : [{ productId, productName, requested: quantity, available }]
+  })
+
+const reservationWindow = (event: Event) => ({ from: event.prepareStartAt, to: event.returnDueAt })
+
 /**
  * DRAFT or REJECTED → SUBMITTED. Re-checks the products under a lock (an admin may be deleting
  * one right now), snapshots today's prices, and warns about short stock without blocking:
@@ -98,11 +119,9 @@ export async function submitEvent(id: string, user: AccessTokenPayload, now = ne
           where: { eventId: id },
           select: { productId: true, quantity: true },
         })
-        const productIds = items.map((item) => item.productId).toSorted()
+        const productIds = items.map((item) => item.productId)
 
-        // Sorted by id like every product lock, so two transactions can't deadlock.
-        await tx.$queryRaw`
-          SELECT id FROM products WHERE id = ANY(${productIds}::uuid[]) ORDER BY id FOR UPDATE`
+        await lockProducts(tx, productIds)
         const products = await tx.product.findMany({
           where: { id: { in: productIds } },
           select: { id: true, name: true, unitPrice: true, isActive: true },
@@ -113,9 +132,7 @@ export async function submitEvent(id: string, user: AccessTokenPayload, now = ne
           throw conflict(
             'Some products are no longer available: remove them first',
             'PRODUCT_UNAVAILABLE',
-            {
-              productIds: deleted.map((product) => product.id),
-            },
+            { productIds: deleted.map((product) => product.id) },
           )
         }
 
@@ -127,22 +144,54 @@ export async function submitEvent(id: string, user: AccessTokenPayload, now = ne
           })
         }
 
-        const window = { from: event.prepareStartAt, to: event.returnDueAt }
-        const free = await freeUnits(tx, window, now, productIds)
         const names = new Map(products.map((product) => [product.id, product.name]))
-        return items.flatMap(({ productId, quantity }): StockWarning[] => {
-          const available = free.get(productId) ?? 0
-          if (quantity <= available) return []
-          return [
-            { productId, productName: names.get(productId) ?? '', requested: quantity, available },
-          ]
-        })
+        const free = await freeUnits(tx, reservationWindow(event), now, { productIds })
+        return findShortages(
+          items.map((item) => ({ ...item, productName: names.get(item.productId) ?? '' })),
+          free,
+        )
       },
     },
     now,
   )
   return { detail: await getEvent(id, user, now), warnings: warnings ?? [] }
 }
+
+/**
+ * UNDER_REVIEW → APPROVED: the one real stock check. With the products locked, every item must
+ * fit in what other reserving events leave free at their peak over this event's window.
+ * The status is already APPROVED inside the transaction when this runs, so the event itself is
+ * excluded, or it would count against itself.
+ * @throws 409 INSUFFICIENT_STOCK (details.items: StockWarning[]), rolling the approval back.
+ */
+export const approveEvent = (id: string, user: AccessTokenPayload, now = new Date()) =>
+  act(
+    id,
+    EventAction.APPROVE,
+    user,
+    {
+      hook: async (tx, event) => {
+        const items = await tx.eventProductItem.findMany({
+          where: { eventId: id },
+          select: { productId: true, productName: true, quantity: true },
+        })
+        const productIds = items.map((item) => item.productId)
+
+        await lockProducts(tx, productIds)
+        const free = await freeUnits(tx, reservationWindow(event), now, {
+          productIds,
+          excludeEventId: id,
+        })
+        const shortages = findShortages(items, free)
+        if (shortages.length > 0) {
+          throw conflict('Not enough stock for these dates', 'INSUFFICIENT_STOCK', {
+            items: shortages,
+          })
+        }
+      },
+    },
+    now,
+  )
 
 /** Runs `action` for a signed-in user and returns the event as they now see it. */
 async function act(

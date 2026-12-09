@@ -74,6 +74,13 @@ export const startReview: RequestHandler = async (req, res) => {
   res.json({ data: toEventDetailDto(detail) })
 }
 
+// POST /api/events/:id/approve
+export const approve: RequestHandler = async (req, res) => {
+  const { params } = getValidated(req, eventIdSchema)
+  const detail = await eventsTransitions.approveEvent(params.id, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}
+
 // POST /api/events/:id/reject
 export const reject: RequestHandler = async (req, res) => {
   const { params, body } = getValidated(req, rejectEventSchema)

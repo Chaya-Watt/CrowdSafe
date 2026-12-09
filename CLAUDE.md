@@ -313,7 +313,7 @@ frontend/src/
   - [x] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้
   - [x] ตัดสินใจ: Staff ปรับ `prepDays` ได้ถึงก่อน PREPARING (หลังจากนั้นเริ่มเตรียมแล้ว) ส่วน `returnDueAt` ปรับได้ SUBMITTED–DEPLOYED ตาม `RULES`
   - [x] BE-10: start-review (ผู้กดเป็นคนรับผิดชอบ ถ้ายังไม่มี — Admin กดไม่ทับคนเดิม; ส่งใหม่หลัง reject ยังเป็นคนเดิม), reject (บังคับ `reason` → `rejectReason` + note ของ history), prepare, deploy, await-return, mark-overdue, return (`note?`)
-  - [ ] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
+  - [x] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
   - [ ] BE-12: `PATCH /events/:id/schedule`, `PATCH /events/:id/assignee`, `GET /users/staff`
   - [ ] BE-13: filter list ของ Staff (`assignee`, `from`, `to`, `q`)
   - [ ] BE-14: cron (node-cron) — status sweep ด้วย `SYSTEM_ACTOR` + ลบ refresh token ที่หมดอายุ

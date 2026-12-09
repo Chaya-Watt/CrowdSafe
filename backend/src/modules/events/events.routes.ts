@@ -40,6 +40,7 @@ eventsRouter.post(
   validate(eventIdSchema),
   eventsController.startReview,
 )
+eventsRouter.post('/:id/approve', staffOnly, validate(eventIdSchema), eventsController.approve)
 eventsRouter.post('/:id/reject', staffOnly, validate(rejectEventSchema), eventsController.reject)
 eventsRouter.post('/:id/prepare', staffOnly, validate(eventIdSchema), eventsController.prepare)
 eventsRouter.post('/:id/deploy', staffOnly, validate(eventIdSchema), eventsController.deploy)
