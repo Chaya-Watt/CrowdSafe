@@ -582,3 +582,10 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **ยอดรวมบนฟอร์มเป็น preview** (number ของ JS ได้ เพราะแค่แสดง) — ยอดจริงและ snapshot ราคา backend คำนวณด้วย Decimal ตอนบันทึก
 - `satisfies z.ZodType<EventInput>`: ถ้า output ของ schema ฟอร์มไม่ตรงกับ body ของ API, typecheck ฟ้อง (FE กับ BE ใช้ schema คนละไฟล์ จึงต้องมีตัวกันหลุด)
 - Zod 4: refine ระดับ object ยังรันถ้า error ของช่องไม่ได้ `abort` — เช่น prepDays = 31 ได้ทั้ง "At most 30" และ "Preparation would start in the past"
+
+## 44. หน้ารายละเอียด Event (FE-11)
+- **ปุ่มมาจาก `allowedActions` ของ backend เท่านั้น** — FE ไม่รู้กฎว่าสถานะไหนกดอะไรได้ (กฎอยู่ที่ `RULES` ใน state machine ที่เดียว) ถ้าเพิ่มกฎใหม่ เช่น `TOO_LATE` ปุ่มก็หายเองโดยไม่ต้องแก้ FE; การซ่อนปุ่มเป็นแค่ UX — backend เช็คซ้ำทุก action
+- ข้อความ "ทำไมปุ่ม Submit หายไป" อนุมานจาก allowedActions (DRAFT/REJECTED + มี EDIT แต่ไม่มี SUBMIT = เลยวันเตรียมแล้ว) ไม่ได้คำนวณเวลาเองบน FE
+- Event ของลูกค้าคนอื่นตอบ 404 (ไม่ใช่ 403) → หน้าแสดง "Event not found" เหมือน id ที่ไม่มีจริง ไม่เผยว่ามีงานนี้อยู่ (IDOR)
+- ยืนยันก่อน Cancel/Delete ด้วย AlertDialog ที่เปิดค้างระหว่างรอ request (ผลผูกกับการกดครั้งนั้น); Submit ไม่ต้องยืนยันเพราะยังแก้/ยกเลิกต่อได้
+- ลบ draft แล้ว `removeQueries` รายละเอียดทิ้ง (refetch ก็ได้แค่ 404) แล้วค่อย invalidate list

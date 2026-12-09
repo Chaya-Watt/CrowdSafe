@@ -298,7 +298,7 @@ frontend/src/
 - [x] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
 - [x] Step 2: Auth — register/login/logout + middleware; หน้า login/register, session, ป้องกันหน้าตาม role ฝั่ง FE
 - [x] Step 3: Product/Stock CRUD (Admin)
-- [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
+- [x] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
   - [x] BE-5: domain `status-machine.ts` (state machine ครบทุกสถานะ + `allowedActions`) + `schedule.ts` + unit test
   - [x] BE-6: `GET /products/availability` (ประกาศก่อน `/:id`)
   - [x] BE-7: `GET /events` (Customer บังคับ customerId = ตัวเอง) + `GET /events/:id` (lineTotal, totalCost, prepDays, history, allowedActions, ธง `productActive`)
@@ -306,7 +306,7 @@ frontend/src/
   - [x] BE-9: `transitionStatus` + submit (snapshot ราคา, `warnings` ถ้าของไม่พอ) / cancel
   - [x] FE-9: `features/events/` (types, api, queries) + `/my-events` (filter สถานะ + แบ่งหน้าใน URL) + `components/pagination.tsx` ใช้ร่วมกับหน้าสินค้า
   - [x] FE-10: `<EventForm>` + `/my-events/new`, `/my-events/[id]/edit` — ปุ่ม "Save draft" / "Save & submit" (= create/PATCH แล้ว `POST /submit` ต่อกัน), ของว่างจาก availability, ยอดรวมแบบ preview; datetime-local ↔ ISO ผ่าน `lib/datetime.ts` (+07:00 เสมอ)
-  - [ ] FE-11: `/my-events/[id]` (`<EventDetail>` + `<EventActions>`)
+  - [x] FE-11: `/my-events/[id]` (`<EventDetailView>` + `<EventActions>` ปุ่มตาม `allowedActions`: Edit / Submit / Cancel / Delete draft) + เหตุผลที่ถูก reject, คำเตือนสินค้าที่ถูกลบ, คำอธิบายเมื่อ submit ไม่ได้เพราะเลยวันเตรียม, history
   - [x] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
