@@ -283,6 +283,7 @@ frontend/src/
 - [x] Step 2: Auth — register/login/logout + middleware; หน้า login/register, session, ป้องกันหน้าตาม role ฝั่ง FE
 - [ ] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
+  - [ ] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
   - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
   - [ ] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้

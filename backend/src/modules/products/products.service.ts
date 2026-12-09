@@ -1,11 +1,15 @@
-import { forbidden, notFound } from '../../errors/app-error.js'
+import { conflict, forbidden, notFound } from '../../errors/app-error.js'
 import { EventStatus, UserRole } from '../../generated/prisma/client.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import { toSkipTake } from '../../lib/pagination.js'
 import { prisma } from '../../lib/prisma.js'
 import type { Db } from '../../lib/prisma.js'
-import { peakReserved } from '../events/domain/reservations.js'
-import type { ListProductsQuery } from './products.schemas.js'
+import { peakReserved, RESERVING_STATUSES } from '../events/domain/reservations.js'
+import type {
+  CreateProductInput,
+  ListProductsQuery,
+  UpdateProductInput,
+} from './products.schemas.js'
 
 /** Events in these statuses use the product: listed on its page, and they block deleting it. */
 export const IN_USE_STATUSES = [
@@ -79,4 +83,75 @@ export const getProduct = async (id: string, now = new Date(), db: Db = prisma) 
     now,
   )
   return { product: rest, events: eventItems, reservedPeak }
+}
+
+export const createProduct = (input: CreateProductInput, db: Db = prisma) =>
+  db.product.create({ data: input })
+
+/**
+ * Updates the given fields. A new totalStock is checked against the reservations under a row lock.
+ * @throws 404 if missing; 409 STOCK_BELOW_RESERVED (details.reservedPeak) if stock would go too low.
+ */
+export const updateProduct = async (id: string, input: UpdateProductInput, now = new Date()) => {
+  const { totalStock } = input
+  // Name, price, image and restore don't affect reservations: no lock needed (P2025 → 404).
+  if (totalStock === undefined) return prisma.product.update({ where: { id }, data: input })
+
+  return prisma.$transaction(async (tx) => {
+    await lockProduct(tx, id)
+    const reservedPeak = await reservedPeakFrom(tx, id, now)
+    if (totalStock < reservedPeak) {
+      throw conflict(
+        `Stock can't go below ${reservedPeak}: that many units are reserved at the same time`,
+        'STOCK_BELOW_RESERVED',
+        { reservedPeak },
+      )
+    }
+    return tx.product.update({ where: { id }, data: input })
+  })
+}
+
+/**
+ * Soft delete: hidden from new events, history kept. Idempotent.
+ * @throws 404 if missing; 409 PRODUCT_IN_USE (details.eventCount) if an active event uses it.
+ */
+export const deactivateProduct = async (id: string) => {
+  await prisma.$transaction(async (tx) => {
+    await lockProduct(tx, id)
+    const eventCount = await tx.eventProductItem.count({
+      where: { productId: id, event: { status: { in: IN_USE_STATUSES } } },
+    })
+    if (eventCount > 0) {
+      throw conflict(`Product is used by ${eventCount} active event(s)`, 'PRODUCT_IN_USE', {
+        eventCount,
+      })
+    }
+    await tx.product.update({ where: { id }, data: { isActive: false } })
+  })
+}
+
+/**
+ * Locks the product row until the transaction ends. Approvals lock the same rows (Step 5), so a stock
+ * change and an approval can't both pass their check on stale numbers: the second waits for the first.
+ */
+async function lockProduct(tx: Db, id: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM products WHERE id = ${id}::uuid FOR UPDATE`
+  if (rows.length === 0) throw notFound('Product not found')
+}
+
+/** Most units of the product held at once from `now` on: the lowest totalStock allowed. */
+async function reservedPeakFrom(db: Db, productId: string, now: Date): Promise<number> {
+  const items = await db.eventProductItem.findMany({
+    where: { productId, event: { status: { in: [...RESERVING_STATUSES] } } },
+    select: {
+      quantity: true,
+      event: { select: { status: true, prepareStartAt: true, returnDueAt: true } },
+    },
+  })
+  return peakReserved(
+    items.map(({ quantity, event }) => ({ quantity, ...event })),
+    { from: now, to: null },
+    now,
+  )
 }

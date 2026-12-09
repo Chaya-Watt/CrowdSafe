@@ -443,3 +443,16 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **`reservedPeak`** ในหน้ารายละเอียด = `peakReserved(งานที่ใช้สินค้านี้, { from: now, to: null }, now)` = stock ต่ำสุดที่ Admin ตั้งได้ → UI บอกล่วงหน้าแทนที่จะให้ลองแล้วเจอ 409
   - ส่งงานทุกสถานะในรายการ (SUBMITTED–OVERDUE) เข้าไปได้เลย เพราะ `peakReserved` กรองสถานะเอง (ผลของการออกแบบในข้อ 30)
 - **DTO แบนข้อมูลที่ join มา**: Prisma คืน `{ quantity, event: { … } }` → `toProductEventDto` แปลงเป็น `{ id, name, status, …, quantity }` และเลือก field เอง → ถ้าใครเปลี่ยน query เป็น `include: { event: true }` คอลัมน์อย่าง `budget`, `customerId` ก็ไม่หลุดออกไป
+
+## 32. แก้ไข / ลบสินค้า และ row lock (`SELECT ... FOR UPDATE`)
+- **ปัญหาที่ lock แก้**: Admin ลด stock CCTV เป็น 4 ขณะที่ Staff approve งานที่ใช้ 3 ชิ้นพร้อมกัน — ทั้งคู่อ่านข้อมูลก่อนอีกฝั่งเขียน → ต่างคนต่างผ่านการเช็ค → จองเกิน (race condition แบบ check-then-act)
+- **วิธี**: ใน transaction ให้ `SELECT id FROM products WHERE id = $1 FOR UPDATE` ก่อนอ่านข้อมูลการจอง → อีก transaction ที่ล็อกแถวเดียวกัน (approve ใน Step 5) ต้อง**รอ**จนฝั่งแรก commit แล้วค่อยเช็คด้วยข้อมูลล่าสุด
+  - ทดสอบจริง: เปิด psql ล็อกแถวไว้ 3 วินาที แล้วยิง PATCH → PATCH ค้างรอจน ~3.2 วินาทีแล้วค่อยสำเร็จ (ปกติ 0.01 วินาที)
+  - Prisma ไม่มี API สำหรับ `FOR UPDATE` → ใช้ `$queryRaw` แบบ tagged template (ค่าถูกส่งเป็น parameter ไม่ใช่ต่อ string → ไม่โดน SQL injection) และ cast `::uuid` เอง
+  - ล็อกแถว Product (ไม่ใช่แถว Event): จุดที่ทุกฝั่งแย่งกันคือ "stock ของสินค้านี้" ทุกการเปลี่ยนแปลงที่กระทบ stock จึงต้องล็อกแถวเดียวกัน
+- **เช็ค peak ทุกครั้งที่ส่ง `totalStock`** ไม่ใช่เฉพาะตอนลด: จะรู้ว่า "ลด" ต้องอ่านค่าเดิมซึ่งต้องล็อกอยู่ดี → เช็คทุกครั้งง่ายกว่าและผลเหมือนกัน; ส่วน PATCH ที่ไม่มี `totalStock` (ชื่อ, ราคา, รูป, กู้คืน) ไม่กระทบการจอง → ไม่ล็อก
+- **`isActive` ใน PATCH รับแค่ `true`** (`z.literal(true)`): ถ้ารับ `false` จะเป็นทางลัดปิดสินค้าโดยข้ามการเช็ค "มีงานใช้อยู่" ของ DELETE → ช่องโหว่ทางธุรกิจ (business logic bypass)
+- **DELETE แบบ idempotent**: ลบสินค้าที่ปิดไปแล้วได้ 204 เหมือนเดิม — client ยิงซ้ำ (เช่น retry ตอนเน็ตหลุด) ไม่เจอ error แปลกๆ
+- **body เป็น JSON → ไม่ใช้ `z.coerce`**: `"totalStock": "5"` ได้ 400 บอกชนิดผิด แทนที่จะเดาให้ (ต่างจาก query string ที่เป็น string เสมอ)
+- `imageUrl` รับแค่ `https://` (`z.url({ protocol: /^https$/ })`): กัน `javascript:` / `data:` และ mixed content
+- 404 ตอน PATCH ไม่มี `totalStock` มาจาก Prisma P2025 (ข้อความกลาง "Resource not found") ส่วนทางที่ล็อกจะได้ "Product not found" — ยอมรับได้ เพราะ code (`NOT_FOUND`) ตรงกัน

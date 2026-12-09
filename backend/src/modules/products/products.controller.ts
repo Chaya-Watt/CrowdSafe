@@ -2,7 +2,12 @@ import type { RequestHandler } from 'express'
 import { getAuthUser } from '../../middlewares/auth.js'
 import { getValidated } from '../../middlewares/validate.js'
 import { toProductDto, toProductEventDto } from './products.dto.js'
-import { listProductsSchema, productIdSchema } from './products.schemas.js'
+import {
+  createProductSchema,
+  listProductsSchema,
+  productIdSchema,
+  updateProductSchema,
+} from './products.schemas.js'
 import * as productsService from './products.service.js'
 
 // GET /api/products
@@ -23,4 +28,25 @@ export const getById: RequestHandler = async (req, res) => {
   res.json({
     data: { ...toProductDto(product), reservedPeak, events: events.map(toProductEventDto) },
   })
+}
+
+// POST /api/products
+export const create: RequestHandler = async (req, res) => {
+  const { body } = getValidated(req, createProductSchema)
+  const product = await productsService.createProduct(body)
+  res.status(201).json({ data: toProductDto(product) })
+}
+
+// PATCH /api/products/:id
+export const update: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated(req, updateProductSchema)
+  const product = await productsService.updateProduct(params.id, body)
+  res.json({ data: toProductDto(product) })
+}
+
+// DELETE /api/products/:id (soft delete)
+export const remove: RequestHandler = async (req, res) => {
+  const { params } = getValidated(req, productIdSchema)
+  await productsService.deactivateProduct(params.id)
+  res.status(204).end()
 }

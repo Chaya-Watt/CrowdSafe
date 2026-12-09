@@ -55,9 +55,9 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 | GET | `/products` | C, S, A | แบ่งหน้า (`pageSize` ค่าเริ่มต้น 20 สูงสุด 100) เรียงตามชื่อ + id; ค้นหาชื่อ `?q=` (ไม่สนตัวพิมพ์เล็กใหญ่); เห็นเฉพาะ `isActive = true` — A ใส่ `?includeInactive=true` ได้ (role อื่น → 403) |
 | GET | `/products/availability?from=&to=` | C, S, A | จำนวนว่างของแต่ละสินค้าในช่วงเวลา — **เพื่อ UX ในฟอร์มเท่านั้น ไม่ได้รับประกันการจอง** |
 | GET | `/products/:id` | A | รายละเอียด (รวมสินค้าที่ลบแล้ว เพื่อกู้คืนได้) + `events`: งานที่ใช้สินค้านี้ในสถานะ SUBMITTED–OVERDUE (ชุดเดียวกับที่ห้ามลบ) + `reservedPeak`: จำนวนที่ถูกจองพร้อมกันสูงสุดตั้งแต่ตอนนี้ = stock ต่ำสุดที่ตั้งได้ |
-| POST | `/products` | A | `{ name, totalStock, unitPrice, imageUrl? }` |
-| PATCH | `/products/:id` | A | แก้ข้อมูล; ถ้าลด `totalStock` → transaction + `FOR UPDATE` ห้ามต่ำกว่าจำนวนที่ถูกจองสูงสุดในอนาคต (409) |
-| DELETE | `/products/:id` | A | soft delete (`isActive = false`); 409 ถ้ามี Event สถานะ SUBMITTED–OVERDUE ใช้อยู่ |
+| POST | `/products` | A | `{ name, totalStock, unitPrice, imageUrl? }` → 201; `totalStock` เป็น number (ไม่รับ string), `unitPrice` เป็น string เงิน, `imageUrl` ต้องเป็น `https://` |
+| PATCH | `/products/:id` | A | แก้บาง field (ต้องมีอย่างน้อย 1); ถ้ามี `totalStock` → transaction + `FOR UPDATE` แถวสินค้า แล้วห้ามต่ำกว่า `reservedPeak` → 409 `STOCK_BELOW_RESERVED` (`details.reservedPeak`); `imageUrl: null` = ลบรูป; **กู้คืน** = `{ "isActive": true }` (รับแค่ `true` — ปิดต้องผ่าน DELETE ที่เช็คการใช้งาน) |
+| DELETE | `/products/:id` | A | soft delete (`isActive = false`) → 204 (ลบซ้ำก็ 204); transaction + `FOR UPDATE`; มี Event สถานะ SUBMITTED–OVERDUE ใช้อยู่ → 409 `PRODUCT_IN_USE` (`details.eventCount`) |
 
 ตัวอย่าง `GET /products/:id`:
 ```json
