@@ -52,16 +52,17 @@ export function ProductForm({ product }: { product?: ProductDetail }) {
   }, [form, resetWhenHidden])
 
   async function onSubmit(values: ProductInput) {
+    let saved
     try {
       if (product) {
-        const saved = await updateProduct.mutateAsync({
+        saved = await updateProduct.mutateAsync({
           id: product.id,
           patch: pickChanged(values, dirtyFields),
         })
         // The saved values become the new baseline for dirtyFields on the next edit.
         setResetWhenHidden(toProductFormValues(saved))
       } else {
-        await createProduct.mutateAsync(values)
+        saved = await createProduct.mutateAsync(values)
         setResetWhenHidden(emptyProductForm)
       }
     } catch (error) {
@@ -71,9 +72,9 @@ export function ProductForm({ product }: { product?: ProductDetail }) {
     toast.add({
       type: 'success',
       title: product ? 'Product saved' : 'Product created',
-      description: values.name,
+      description: saved.name,
     })
-    router.push('/admin/products')
+    router.push(`/admin/products/${saved.id}`)
   }
 
   const fields: FieldConfig[] = [
@@ -131,7 +132,10 @@ export function ProductForm({ product }: { product?: ProductDetail }) {
           >
             {isSubmitting ? 'Saving…' : product ? 'Save changes' : 'Create product'}
           </Button>
-          <Link href="/admin/products" className={buttonVariants({ variant: 'outline' })}>
+          <Link
+            href={product ? `/admin/products/${product.id}` : '/admin/products'}
+            className={buttonVariants({ variant: 'outline' })}
+          >
             Cancel
           </Link>
         </div>

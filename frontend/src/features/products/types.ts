@@ -40,6 +40,9 @@ export type ProductInput = {
   imageUrl: string | null
 }
 
+/** Body of PATCH /api/products/:id. isActive only restores: deleting goes through DELETE. */
+export type ProductPatch = Partial<ProductInput> & { isActive?: true }
+
 export type ProductListParams = {
   page: number
   pageSize: number

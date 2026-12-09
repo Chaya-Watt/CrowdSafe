@@ -286,7 +286,7 @@ frontend/src/
 - Cron: ใช้ node-cron ใน Express; ถ้า deploy บน free tier ที่ server หลับได้ (เช่น Render) ให้ใช้ scheduler ภายนอก (GitHub Actions / cron-job.org) เรียก endpoint ที่ป้องกันด้วย secret แทน
 - [x] Step 1: ตั้งโครง monorepo, Docker Compose Postgres, Prisma migrate
 - [x] Step 2: Auth — register/login/logout + middleware; หน้า login/register, session, ป้องกันหน้าตาม role ฝั่ง FE
-- [ ] Step 3: Product/Stock CRUD (Admin)
+- [x] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
   - [ ] ตอน submit: ล็อกแถว Product ที่ใช้ (เรียงตาม id) แล้วเช็ค `isActive` ใน transaction เดียวกัน — ไม่งั้น Admin ลบสินค้า (ซึ่งเช็คว่าไม่มีงาน SUBMITTED ใช้อยู่) กับลูกค้ากด submit พร้อมกันจะผ่านทั้งคู่
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test

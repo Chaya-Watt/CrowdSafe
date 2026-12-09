@@ -1,5 +1,5 @@
 import { apiFetch, type ApiResponse, type PaginatedResponse } from '@/lib/api'
-import type { Product, ProductDetail, ProductInput, ProductListParams } from './types'
+import type { Product, ProductDetail, ProductInput, ProductListParams, ProductPatch } from './types'
 
 export function listProducts({
   page,
@@ -30,10 +30,19 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 }
 
 /** Send only the fields that changed: the backend locks and re-checks stock only when totalStock is present. */
-export async function updateProduct(id: string, patch: Partial<ProductInput>): Promise<Product> {
+export async function updateProduct(id: string, patch: ProductPatch): Promise<Product> {
   const { data } = await apiFetch<ApiResponse<Product>>(productPath(id), {
     method: 'PATCH',
     body: patch,
   })
   return data
+}
+
+/** Soft delete (idempotent). @throws ApiError 409 PRODUCT_IN_USE while an active event uses it. */
+export async function deleteProduct(id: string): Promise<void> {
+  await apiFetch<void>(productPath(id), { method: 'DELETE' })
+}
+
+export function restoreProduct(id: string): Promise<Product> {
+  return updateProduct(id, { isActive: true })
 }

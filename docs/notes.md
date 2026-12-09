@@ -491,3 +491,14 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
   - reset **ตอนซ่อน** ไม่ใช่ทันที: ปุ่มยังปิดระหว่างเปลี่ยนหน้า; reset **เฉพาะหลัง save สำเร็จ**: ออกจากหน้ากลางคันแล้วกลับมา draft ยังอยู่ (ข้อดีของ Activity)
   - ใช้ state ไม่ใช้ ref: lint ของ React Compiler (`react-hooks/refs`) ไม่ยอมให้ส่ง function ที่เขียน ref เข้า `form.handleSubmit(...)` ตอน render
   - ทดสอบ: ไม่มี unit test (ต้อง render + navigation จริง) → ตรวจด้วยมือในเบราว์เซอร์
+
+## 35. หน้ารายละเอียดสินค้า, ลบ / กู้คืน (`/admin/products/[id]`)
+- **ปุ่ม Delete ปิดไว้ถ้ามีงานใช้อยู่ — แต่เป็นแค่ hint**: ข้อมูลบนหน้าอาจเก่า (ลูกค้า submit งานหลังเราเปิดหน้า) → backend เช็คซ้ำใน transaction + row lock เสมอ และ FE รับ 409 `PRODUCT_IN_USE` เป็น toast (กฎเดียวกับ "ซ่อนปุ่มใน UI ไม่ใช่การป้องกัน")
+- **dialog ยืนยันเฉพาะ action ที่กระทบคนอื่น**: Delete มี dialog (สินค้าหายจากหน้าสร้างงานของลูกค้า); Restore ไม่มี (ไม่เสียหาย ย้อนกลับได้ด้วยการลบอีกครั้ง) — confirm ทุกปุ่มทำให้ผู้ใช้กดผ่านโดยไม่อ่าน
+- **dialog ค้างไว้ระหว่าง request** (`open` เป็น controlled state, ปิดใน `onSettled`, ห้ามปิดตอน `isPending`): ผลลัพธ์ (toast) ผูกกับการกดครั้งนั้นชัดเจน และกดซ้ำไม่ได้; `AlertDialogAction` ของ shadcn เป็นแค่ `Button` ไม่ปิด dialog เอง จึงคุมได้
+- **toast vs error ใต้ช่อง**: action ที่ไม่มีฟอร์ม (ลบ, กู้คืน) → toast; error ที่ผูกกับช่องในฟอร์ม → `setServerErrors`
+- **`mutate(vars, { onSuccess, onError })` ราย call** แทนใส่ใน `useMutation`: ข้อความ toast ขึ้นกับหน้าจอที่กด ส่วนสิ่งที่ต้องเกิดทุกครั้ง (invalidate) อยู่ใน `queries.ts`
+- **`Record<EventStatusValue, …>` ใน `EventStatusBadge`**: ต้องมีครบทุกสถานะ — ถ้าเพิ่มสถานะใหม่แล้วลืมใส่ label, typecheck พังทันที (exhaustiveness check) ดีกว่า `switch` ที่มี `default`
+- **ตารางงานบนหน้าสินค้าแสดงงาน SUBMITTED ถึง OVERDUE** (ที่ทำให้ลบไม่ได้) แต่ peak นับเฉพาะ APPROVED ขึ้นไป → ตัวอย่าง seed: CCTV Kit มีงาน 3 + 4 ชิ้น (รวม 7) แต่ช่วงไม่ทับกัน → peak = 4
+- หลังบันทึกฟอร์ม → ไปหน้ารายละเอียด (`saved.id` จาก response ของ POST/PATCH) แทนหน้ารายการ: ผู้ใช้เห็นผลของสิ่งที่เพิ่งทำทันที
+- `ProductPatch = Partial<ProductInput> & { isActive?: true }`: `Partial` ทำทุกช่องเป็น optional (PATCH ส่งบางช่อง), `&` รวม type, `true` (literal type) ตรงกับ `z.literal(true)` ฝั่ง backend

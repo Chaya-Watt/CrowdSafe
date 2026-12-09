@@ -1,7 +1,14 @@
 'use client'
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createProduct, getProduct, listProducts, updateProduct } from './api'
+import {
+  createProduct,
+  deleteProduct,
+  getProduct,
+  listProducts,
+  restoreProduct,
+  updateProduct,
+} from './api'
 import type { ProductInput, ProductListParams } from './types'
 
 // Hierarchical keys: invalidating productKeys.all refreshes every list and detail at once.
@@ -41,6 +48,22 @@ export function useUpdateProduct() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Partial<ProductInput> }) =>
       updateProduct(id, patch),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: productKeys.all }),
+  })
+}
+
+export function useDeleteProduct() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: deleteProduct,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: productKeys.all }),
+  })
+}
+
+export function useRestoreProduct() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: restoreProduct,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: productKeys.all }),
   })
 }
