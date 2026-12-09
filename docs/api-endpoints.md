@@ -44,7 +44,7 @@ Role ย่อ: **C** = Customer, **S** = Staff, **A** = Admin
 
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
-| GET | `/users/staff` | S, A | รายชื่อ Staff + Admin (`id`, `name`) สำหรับ dropdown filter และเปลี่ยนคนรับผิดชอบ |
+| GET | `/users/staff` | S, A | รายชื่อ Staff + Admin (`id`, `name`, `role`; ไม่มี email) เรียงตามชื่อ สำหรับ dropdown filter และเปลี่ยนคนรับผิดชอบ |
 
 > หน้าจัดการผู้ใช้ของ Admin ยังไม่ทำ — ใช้ seed (Customer 2, Staff 2, Admin 1)
 
@@ -137,8 +137,8 @@ backend คำนวณจาก **สถานะปัจจุบัน + rol
 
 | Method | Path | ใคร | คำอธิบาย |
 |---|---|---|---|
-| PATCH | `/events/:id/schedule` | S (คนรับผิดชอบ), A | ปรับ `{ prepDays?, returnDueAt? }` ได้เมื่อ SUBMITTED–DEPLOYED · ถ้าอยู่ในสถานะจองจริง → เช็คของว่างใหม่ด้วย transaction + `FOR UPDATE` |
-| PATCH | `/events/:id/assignee` | A | `{ staffId }` เปลี่ยนคนรับผิดชอบ (ต้องเป็น STAFF หรือ ADMIN) · บันทึก history พร้อม note |
+| PATCH | `/events/:id/schedule` | S (คนรับผิดชอบ), A | ปรับ `{ prepDays?, returnDueAt? }` (อย่างน้อย 1 ค่า) เมื่อ SUBMITTED–DEPLOYED · `prepDays` ได้ถึง APPROVED เท่านั้น (PREPARING ขึ้นไป → 409 `INVALID_STATUS`) และ `startAt − prepDays` ต้องไม่อยู่ในอดีต · `returnDueAt` ≥ `endAt` และอยู่ในอนาคต (ผิด → 400 ที่ช่องนั้น) · ล็อกแถว Event ก่อน; ถ้าอยู่ในสถานะจองจริง → ล็อก Product (เรียง id) + เช็คของในช่วงใหม่ (ไม่นับงานตัวเอง) → ไม่พอ 409 `INSUFFICIENT_STOCK` (rollback) · บันทึก history (`fromStatus = toStatus`, note เช่น "Schedule changed: return due 15 Apr 2027, 07:00") |
+| PATCH | `/events/:id/assignee` | A | `{ staffId }` เปลี่ยนคนรับผิดชอบ (ต้องเป็น STAFF หรือ ADMIN ไม่งั้น 400 ที่ช่อง `staffId`) เมื่อ SUBMITTED–OVERDUE · ล็อกแถว Event · action ที่คนเดิมกดค้างอยู่จะได้ 409 `STATUS_CHANGED` (transitionStatus เช็ค assignee ด้วย) · history note "Assigned to …" |
 
 ## Internal (cron)
 

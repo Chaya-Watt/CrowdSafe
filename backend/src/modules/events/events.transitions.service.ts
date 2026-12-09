@@ -9,13 +9,17 @@ import { freeUnits } from '../products/products.service.js'
 import { EventAction } from './domain/status-machine.js'
 import type { Actor } from './domain/status-machine.js'
 import { asActor, assertAllowed, getEvent, visibleTo } from './events.service.js'
+import { findShortages, lockProducts, reservationWindow } from './events.stock.service.js'
 
 type TransitionOptions<T> = {
   /** Extra columns to set with the status, e.g. rejectReason. */
   data?: Prisma.EventUpdateManyMutationInput
   /** Saved on the history row. */
   note?: string
-  /** Action-specific work after the status moved; throwing rolls everything back. */
+  /**
+   * Action-specific work after the status moved; throwing rolls everything back.
+   * Gets the event re-read under lock (already in its new status).
+   */
   hook?: (tx: Db, event: Event) => Promise<T>
 }
 
@@ -58,7 +62,10 @@ export async function transitionStatus<T = undefined>(
       )
     }
 
-    const result = await hook?.(tx, event)
+    // Hooks get the row as it is now, under the lock the UPDATE took: `event` was read before it,
+    // so a schedule change committed in between would otherwise be checked against old dates.
+    const locked = await tx.event.findUniqueOrThrow({ where: { id } })
+    const result = await hook?.(tx, locked)
     await tx.eventStatusHistory.create({
       data: {
         eventId: id,
@@ -71,34 +78,6 @@ export async function transitionStatus<T = undefined>(
     return result
   })
 }
-
-export type StockWarning = {
-  productId: string
-  productName: string
-  requested: number
-  available: number
-}
-
-type RequestedItem = { productId: string; productName: string; quantity: number }
-
-/**
- * Locks the product rows (SELECT ... FOR UPDATE), sorted by id like every product lock, so two
- * transactions can't deadlock. Call after the event row is locked (transitionStatus's UPDATE).
- * Anyone changing stock or deleting one of these products now waits for this transaction.
- */
-async function lockProducts(tx: Db, productIds: string[]) {
-  const sorted = productIds.toSorted()
-  await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${sorted}::uuid[]) ORDER BY id FOR UPDATE`
-}
-
-/** The items asking for more than is free (a product missing from `free` has none free). */
-const findShortages = (items: RequestedItem[], free: Map<string, number>): StockWarning[] =>
-  items.flatMap(({ productId, productName, quantity }) => {
-    const available = free.get(productId) ?? 0
-    return quantity <= available ? [] : [{ productId, productName, requested: quantity, available }]
-  })
-
-const reservationWindow = (event: Event) => ({ from: event.prepareStartAt, to: event.returnDueAt })
 
 /**
  * DRAFT or REJECTED → SUBMITTED. Re-checks the products under a lock (an admin may be deleting

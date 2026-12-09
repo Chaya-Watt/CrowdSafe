@@ -552,7 +552,7 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **สินค้าซ้ำ → 400 จาก Zod** ก่อนถึง DB (มี unique constraint ใน DB รับอีกชั้น แต่ข้อความจาก Zod ชัดกว่า P2002)
 - สคริปต์ทดสอบ: การต่อ JSON ใน shell พังง่าย (quote ซ้อน) → ใช้ Node script (`fetch` + `JSON.stringify`) สำหรับ request ที่มี body ซับซ้อน
 
-## 41. เปลี่ยนสถานะ: `transitionStatus`, submit, cancel (`events.transitions.ts`)
+## 41. เปลี่ยนสถานะ: `transitionStatus`, submit, cancel (`events.transitions.service.ts`)
 - **ทางเดียวที่เปลี่ยนสถานะได้**: ทุก action (และ cron ใน Step 5) เรียก `transitionStatus` → state machine, การกันชนกัน และ history ข้ามไม่ได้
 - **Optimistic concurrency** (`UPDATE ... WHERE id = ? AND status = <ที่อ่านได้> AND assigned_staff_id = <ที่อ่านได้>`): ไม่ล็อกตอนอ่าน แต่ตอนเขียนเช็คว่าสิ่งที่ใช้ตัดสินยังเหมือนเดิม — 0 แถว = มีคนเปลี่ยนไปก่อน → 409 `STATUS_CHANGED`
   - ทดสอบ: กด submit พร้อมกัน 2 ครั้ง → 200 + 409 `STATUS_CHANGED`, history มีแถวเดียว (ไม่ submit ซ้ำ)
@@ -606,3 +606,13 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
   - มีล็อก → `200/409` ทุกรอบ: ฝั่งที่สองรอล็อกจนฝั่งแรก commit แล้วอ่านใหม่ (READ COMMITTED) เห็นว่าเหลือ 1
 - ทำไมล็อกแถว **Product** ไม่ใช่แถว Event: ของที่แย่งกันคือสินค้า — 2 งานคนละแถว Event ล็อกของตัวเองก็ไม่ได้กันกัน; ทุกคนที่เปลี่ยนจำนวนที่จอง/stock ของสินค้า (approve, Admin ลด stock, ลบสินค้า, ปรับวันใน BE-12) ต้องผ่านล็อกแถวสินค้าเดียวกัน
 - `lockProducts` + `findShortages` ใช้ร่วมกันระหว่าง submit (เตือน) กับ approve (บล็อก) → กฎ "ไม่พอ" มีที่เดียว
+
+## 47. ปรับวัน, เปลี่ยนคนรับผิดชอบ, แยกไฟล์ service (BE-12)
+- **แยกไฟล์ตามหน้าที่ แต่ยังเป็นชั้นเดียวกัน**: "ชั้น" (layer) คือหน้าที่ของโค้ด ไม่ใช่จำนวนไฟล์ — service ของ events ยาวเกินไฟล์เดียว จึงแยกเป็น `events.service.ts` / `events.transitions.service.ts` / `events.staff.service.ts` / `events.stock.service.ts` และตั้งชื่อลงท้าย `.service.ts` ให้เห็นทันทีว่าเป็น service
+- **กับดักใน `transitionStatus`** (แก้แล้ว): แถว event ที่อ่านตอนเริ่มยังไม่ได้ล็อก ถ้า Admin ขยายวันคืนแล้ว commit ระหว่างนั้น approve จะเช็คของด้วยช่วงวันเก่า (สั้นกว่า) → จองเกินได้ → ตอนนี้อ่านแถวใหม่หลัง UPDATE (ถือล็อกแล้ว) แล้วส่งให้ hook
+  - optimistic guard (`WHERE status, assignee`) กันได้แค่สิ่งที่อยู่ใน WHERE — ข้อมูลอื่นที่ hook ใช้ต้องอ่านใหม่ใต้ล็อก
+- ปรับวันของงานที่จองของอยู่แล้ว = เปลี่ยนจำนวนที่ถูกจองในช่วงเวลา → ต้องเช็คเหมือน approve (ล็อก Product + `freeUnits` ไม่นับตัวเอง); งานที่ยังไม่ approve ไม่ต้องเช็ค (approve จะเช็คเอง)
+- error ที่ขึ้นกับนาฬิกา (วันเตรียมย้อนไปในอดีต) เช็คใน service ไม่ใช่ Zod (ต้องรู้ `startAt` จาก DB) แต่ส่งรูปเดียวกับ Zod (`fieldErrors`) → FE แสดงใต้ช่องได้ด้วย `setServerErrors` ตัวเดิม
+- ปรับวัน/เปลี่ยนคนไม่เปลี่ยนสถานะ แต่บันทึกใน `event_status_histories` (`fromStatus = toStatus` + note) เพื่อให้ audit log ครบว่าใครเปลี่ยนอะไรเมื่อไหร่
+- เปลี่ยนคนรับผิดชอบทำให้ action ที่คนเดิมกดค้างอยู่ได้ 409 `STATUS_CHANGED` เอง เพราะ `transitionStatus` มี `assigned_staff_id` ใน WHERE
+- ข้อความ error ใช้ตาราง `ACTION_PHRASES` (`Record<EventAction, string>`) แทนการแปลงชื่อ action อัตโนมัติ ("You can't edit schedule this event" → "You can't change the schedule of this event") — เพิ่ม action ใหม่แล้วลืมใส่ข้อความ typecheck จะฟ้อง

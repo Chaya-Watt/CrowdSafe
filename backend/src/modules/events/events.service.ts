@@ -205,7 +205,11 @@ const eventFields = ({ name, location, attendees, budget }: EventInput) => ({
  * that is already being reviewed.
  * @throws 404 if it doesn't exist or `user` may not see it.
  */
-async function lockVisibleEvent(tx: Db, id: string, user: AccessTokenPayload) {
+/**
+ * Locks the event row (SELECT ... FOR UPDATE) for a multi-step change and returns it as read
+ * under the lock. @throws 404 if `user` can't see it (checked before locking).
+ */
+export async function lockVisibleEvent(tx: Db, id: string, user: AccessTokenPayload) {
   // Visibility first, without a lock: the owner never changes, and strangers mustn't hold locks.
   const visible = await tx.event.findFirst({
     where: { AND: [{ id }, visibleTo(user)] },
@@ -224,6 +228,24 @@ async function lockVisibleEvent(tx: Db, id: string, user: AccessTokenPayload) {
  * Throws the HTTP error for a refused action, or returns the status it leads to (null = unchanged).
  * FORBIDDEN → 403; WRONG_STATUS → 409 INVALID_STATUS; TOO_EARLY / TOO_LATE → 409 of that code.
  */
+// Error messages reach the UI as-is. A Record: a new action fails typecheck until it has one.
+const ACTION_PHRASES: Record<EventAction, string> = {
+  EDIT: 'edit this event',
+  DELETE: 'delete this event',
+  SUBMIT: 'submit this event',
+  CANCEL: 'cancel this event',
+  START_REVIEW: 'start reviewing this event',
+  APPROVE: 'approve this event',
+  REJECT: 'reject this event',
+  PREPARE: 'start preparing this event',
+  DEPLOY: 'mark this event deployed',
+  AWAIT_RETURN: 'mark this event as awaiting return',
+  MARK_OVERDUE: 'mark this event overdue',
+  RETURN: 'mark this event returned',
+  EDIT_SCHEDULE: 'change the schedule of this event',
+  ASSIGN: 'reassign this event',
+}
+
 export function assertAllowed(
   action: EventAction,
   event: Parameters<typeof checkAction>[1],
@@ -233,18 +255,20 @@ export function assertAllowed(
   const check = checkAction(action, event, actor, now)
   if (check.ok) return check.to
 
-  const verb = action.toLowerCase().replaceAll('_', ' ')
+  const what = ACTION_PHRASES[action]
   switch (check.reason) {
     case 'FORBIDDEN':
-      throw forbidden(`You can't ${verb} this event`)
+      throw forbidden(`You can't ${what}`)
     case 'WRONG_STATUS':
-      throw conflict(`Can't ${verb} an event that is ${event.status}`, 'INVALID_STATUS', {
-        status: event.status,
-      })
+      throw conflict(
+        `Can't ${what} while it is ${event.status.toLowerCase().replaceAll('_', ' ')}`,
+        'INVALID_STATUS',
+        { status: event.status },
+      )
     case 'TOO_EARLY':
-      throw conflict(`Too early to ${verb} this event`, 'TOO_EARLY')
+      throw conflict(`Too early to ${what}`, 'TOO_EARLY')
     case 'TOO_LATE':
-      throw conflict(`Too late to ${verb} this event: change its dates first`, 'TOO_LATE')
+      throw conflict(`Too late to ${what}: change its dates first`, 'TOO_LATE')
   }
 }
 

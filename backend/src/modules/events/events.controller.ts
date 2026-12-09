@@ -4,15 +4,18 @@ import { getValidated } from '../../middlewares/validate.js'
 import { EventAction } from './domain/status-machine.js'
 import { toEventDetailDto, toEventSummaryDto } from './events.dto.js'
 import {
+  assigneeSchema,
   createEventSchema,
   eventIdSchema,
   listEventsSchema,
   rejectEventSchema,
   returnEventSchema,
+  scheduleSchema,
   updateEventSchema,
 } from './events.schemas.js'
 import * as eventsService from './events.service.js'
-import * as eventsTransitions from './events.transitions.js'
+import * as eventsStaff from './events.staff.service.js'
+import * as eventsTransitions from './events.transitions.service.js'
 
 // GET /api/events
 export const list: RequestHandler = async (req, res) => {
@@ -108,3 +111,17 @@ export const prepare = plainAction(EventAction.PREPARE)
 export const deploy = plainAction(EventAction.DEPLOY)
 export const awaitReturn = plainAction(EventAction.AWAIT_RETURN)
 export const markOverdue = plainAction(EventAction.MARK_OVERDUE)
+
+// PATCH /api/events/:id/schedule
+export const updateSchedule: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated(req, scheduleSchema)
+  const detail = await eventsStaff.updateSchedule(params.id, body, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}
+
+// PATCH /api/events/:id/assignee
+export const assign: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated(req, assigneeSchema)
+  const detail = await eventsStaff.assignStaff(params.id, body.staffId, getAuthUser(req))
+  res.json({ data: toEventDetailDto(detail) })
+}

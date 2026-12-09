@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planSchedule, prepDaysOf, reschedule } from './schedule.js'
+import { adjustSchedule, planSchedule, prepDaysOf, reschedule } from './schedule.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const BASE = Date.UTC(2026, 11, 20, 11) // 2026-12-20 18:00 Bangkok
@@ -44,6 +44,35 @@ describe('reschedule', () => {
     expect(
       reschedule(extended, { startAt: day(1), endAt: day(2), prepDays: 2 }).returnDueAt,
     ).toEqual(day(11))
+  })
+})
+
+describe('adjustSchedule', () => {
+  const current = planSchedule({ startAt: day(0), endAt: day(1), prepDays: 2 })
+
+  it('counts the new preparation days back from the event start', () => {
+    expect(adjustSchedule(current, { prepDays: 5 })).toEqual({
+      ...current,
+      prepareStartAt: day(-5),
+    })
+  })
+
+  it('sets the return due date as given', () => {
+    expect(adjustSchedule(current, { returnDueAt: day(10) })).toEqual({
+      ...current,
+      returnDueAt: day(10),
+    })
+  })
+
+  it('keeps what is not given, and never moves the event dates', () => {
+    expect(adjustSchedule(current, {})).toEqual(current)
+    const both = adjustSchedule(current, { prepDays: 0, returnDueAt: day(3) })
+    expect(both).toEqual({
+      startAt: day(0),
+      endAt: day(1),
+      prepareStartAt: day(0),
+      returnDueAt: day(3),
+    })
   })
 })
 

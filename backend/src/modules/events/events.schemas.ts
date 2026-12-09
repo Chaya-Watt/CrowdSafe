@@ -79,5 +79,23 @@ export const returnEventSchema = {
     .transform((body) => body ?? {}),
 }
 
+// Staff move only the reservation window; the event dates are the customer's.
+export const scheduleSchema = {
+  params: eventIdSchema.params,
+  body: z
+    .object({
+      prepDays: z.number().int().min(0).max(MAX_PREP_DAYS).optional(),
+      returnDueAt: isoInstant.optional(),
+    })
+    .refine((body) => body.prepDays !== undefined || body.returnDueAt !== undefined, {
+      message: 'Send prepDays, returnDueAt or both',
+    }),
+}
+
+export const assigneeSchema = {
+  params: eventIdSchema.params,
+  body: z.object({ staffId: z.uuid() }),
+}
+
 export type ListEventsQuery = z.output<typeof listEventsSchema.query>
 export type EventInput = z.output<typeof eventBody>

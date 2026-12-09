@@ -219,7 +219,7 @@ backend/src/
 ├─ lib/               prisma.ts, logger, jwt, password
 ├─ errors/app-error.ts  AppError + badRequest/unauthorized/forbidden/notFound/conflict
 ├─ middlewares/       error-handler, not-found, auth, require-role, validate, rate-limit
-├─ modules/<feature>/ <feature>.{routes,controller,service,schemas,dto}.ts
+├─ modules/<feature>/ <feature>.{routes,controller,service,schemas,dto}.ts (service ใหญ่แยกได้เป็น <feature>.<หน้าที่>.service.ts)
 ├─ jobs/              cron (เรียก service เดียวกับปุ่ม manual)
 └─ generated/prisma   (gitignored)
 ```
@@ -241,7 +241,8 @@ backend/src/
 - Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format`, `npm test` ก่อน commit
 - Test: Vitest 5 (`npm test`) — `*.test.ts` วางข้างไฟล์; unit test เน้น domain (pure function ไม่ต้องมี DB); `tsconfig.build.json` ตัดไฟล์ test ออกจาก `dist` (typecheck/lint ยังครอบไฟล์ test)
 - Domain สถานะ: `modules/events/domain/status-machine.ts` — ตาราง `RULES` (action → from, to, who, notBefore, notAfter) ตัวเดียวใช้ทั้ง `allowedActions` (ปุ่มบน FE) และ `checkAction` (ก่อนเปลี่ยนจริง) → คืนเหตุผล `FORBIDDEN` (403) / `WRONG_STATUS` / `TOO_EARLY` / `TOO_LATE` (409) ให้ service แปลงเป็น `AppError`; เช็ค who ก่อน status; role ต้องตรงด้วยไม่ใช่แค่ id
-- เปลี่ยนสถานะ: `modules/events/events.transitions.ts` — **ทุก action (รวม cron) เรียก `transitionStatus(id, action, actor, { data, note, hook })`** (state machine → `UPDATE ... WHERE status, assignee` → hook → history); ใหม่ใน Step 5 = เพิ่ม function ที่ส่ง hook ของตัวเอง ไม่เขียน UPDATE สถานะเอง
+- Service ของ events แยกตามหน้าที่ (ทุกไฟล์เป็นชั้น service ชื่อลงท้าย `.service.ts`): `events.service.ts` (อ่าน, CRUD ของลูกค้า, `visibleTo`, `assertAllowed`, `lockVisibleEvent`) · `events.transitions.service.ts` (เปลี่ยนสถานะ) · `events.staff.service.ts` (ปรับวัน, เปลี่ยนคนรับผิดชอบ — ไม่เปลี่ยนสถานะ แต่บันทึก history พร้อม note) · `events.stock.service.ts` (`lockProducts`, `findShortages` ใช้ร่วมกัน)
+- เปลี่ยนสถานะ: `modules/events/events.transitions.service.ts` — **ทุก action (รวม cron) เรียก `transitionStatus(id, action, actor, { data, note, hook })`** (state machine → `UPDATE ... WHERE status, assignee` → อ่านแถวใหม่ใต้ล็อก → hook → history); ใหม่ใน Step 5 = เพิ่ม function ที่ส่ง hook ของตัวเอง ไม่เขียน UPDATE สถานะเอง
 - Domain วันที่: `modules/events/domain/schedule.ts` — `planSchedule` (งานใหม่), `reschedule` (ลูกค้าแก้), `prepDaysOf`; 1 วัน = 24 ชม. คงที่ (ไทยไม่มี DST)
 - Domain การจอง: `modules/events/domain/reservations.ts` — export แค่ `RESERVING_STATUSES` และ `peakReserved(items, { from, to | null }, now)` ซึ่งรับแถวจาก DB (`status`, `prepareStartAt`, `returnDueAt`, `quantity`) แล้วใช้กฎทั้งหมดเอง (กรองสถานะ, ยังไม่คืน → ∞, half-open, sweep line) → ผู้เรียกข้ามกฎไม่ได้; ข้างในใช้ epoch ms เพื่อให้แทน "ไม่มีวันจบ" ด้วย `Infinity` ได้
 - import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
@@ -314,7 +315,7 @@ frontend/src/
   - [x] ตัดสินใจ: Staff ปรับ `prepDays` ได้ถึงก่อน PREPARING (หลังจากนั้นเริ่มเตรียมแล้ว) ส่วน `returnDueAt` ปรับได้ SUBMITTED–DEPLOYED ตาม `RULES`
   - [x] BE-10: start-review (ผู้กดเป็นคนรับผิดชอบ ถ้ายังไม่มี — Admin กดไม่ทับคนเดิม; ส่งใหม่หลัง reject ยังเป็นคนเดิม), reject (บังคับ `reason` → `rejectReason` + note ของ history), prepare, deploy, await-return, mark-overdue, return (`note?`)
   - [x] BE-11: approve — ล็อก Product (เรียง id) แล้ว `freeUnits` **ไม่นับงานตัวเอง** (UPDATE เป็น APPROVED เกิดก่อน hook) → ไม่พอ 409 `INSUFFICIENT_STOCK`
-  - [ ] BE-12: `PATCH /events/:id/schedule`, `PATCH /events/:id/assignee`, `GET /users/staff`
+  - [x] BE-12: `PATCH /events/:id/schedule` (สถานะจองจริง → ล็อก Product + เช็คของใหม่), `PATCH /events/:id/assignee` (Admin), `GET /users/staff`; ข้อความ error ต่อ action (`ACTION_PHRASES`)
   - [ ] BE-13: filter list ของ Staff (`assignee`, `from`, `to`, `q`)
   - [ ] BE-14: cron (node-cron) — status sweep ด้วย `SYSTEM_ACTOR` + ลบ refresh token ที่หมดอายุ
   - [ ] FE-12: `/manage/events` · FE-13: `/manage/events/[id]` (ใช้ `EventDetailView` ร่วม + ปุ่ม Staff + dialog)

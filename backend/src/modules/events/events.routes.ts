@@ -5,11 +5,13 @@ import { requireRole } from '../../middlewares/require-role.js'
 import { validate } from '../../middlewares/validate.js'
 import * as eventsController from './events.controller.js'
 import {
+  assigneeSchema,
   createEventSchema,
   eventIdSchema,
   listEventsSchema,
   rejectEventSchema,
   returnEventSchema,
+  scheduleSchema,
   updateEventSchema,
 } from './events.schemas.js'
 
@@ -22,6 +24,7 @@ eventsRouter.use(auth)
 const customerOnly = requireRole(UserRole.CUSTOMER)
 // Review and delivery. The state machine narrows it further (the assignee or an admin).
 const staffOnly = requireRole(UserRole.STAFF, UserRole.ADMIN)
+const adminOnly = requireRole(UserRole.ADMIN)
 
 // Every role may read: the service limits what each user sees (customers: their own).
 eventsRouter.get('/', validate(listEventsSchema), eventsController.list)
@@ -62,3 +65,12 @@ eventsRouter.post(
   validate(returnEventSchema),
   eventsController.markReturned,
 )
+
+// Changes that keep the status: the reservation window, and (admin) who is responsible.
+eventsRouter.patch(
+  '/:id/schedule',
+  staffOnly,
+  validate(scheduleSchema),
+  eventsController.updateSchedule,
+)
+eventsRouter.patch('/:id/assignee', adminOnly, validate(assigneeSchema), eventsController.assign)

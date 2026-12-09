@@ -34,6 +34,25 @@ export function reschedule(current: Schedule, next: ScheduleInput): Schedule {
   }
 }
 
+/** What staff may change: the preparation days, the return due date, or both. */
+export type ScheduleAdjustment = { prepDays?: number; returnDueAt?: Date }
+
+/**
+ * The schedule after staff adjust it. The event dates stay; only the reservation window moves.
+ * Validation (not in the past, return after the end) is the caller's: it needs the clock.
+ */
+export function adjustSchedule(
+  current: Schedule,
+  { prepDays, returnDueAt }: ScheduleAdjustment,
+): Schedule {
+  return {
+    ...current,
+    prepareStartAt:
+      prepDays === undefined ? current.prepareStartAt : addDays(current.startAt, -prepDays),
+    returnDueAt: returnDueAt ?? current.returnDueAt,
+  }
+}
+
 /** The preparation days shown in forms, derived from the stored dates. */
 export function prepDaysOf({
   startAt,
