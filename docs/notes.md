@@ -397,3 +397,13 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
   | `invalidateQueries(key)` | ทำเครื่องหมายว่าเก่า → โหลดใหม่ | ง่ายและถูกต้องเสมอ ใช้เป็นหลัก (เช่นหลัง approve) |
   | optimistic update | `setQueryData` **ก่อน** server ตอบ แล้วย้อนกลับถ้าพัง | action ที่ต้องรู้สึกเร็วและพังยาก |
 - logic "login อยู่แล้วให้ออกจากหน้านี้" ใช้ร่วมกันทั้ง login/register → แยกเป็น hook `useRedirectWhenSignedIn`
+
+## 28. Unit test ฝั่ง FE (Vitest)
+- **ทดสอบอะไร**: logic ที่พังแล้วเห็นยากด้วยมือ — `apiFetch` (refresh / single-flight), `safeNextPath` (open redirect), `setServerErrors`; ยังไม่ทดสอบ component (หน้าตาเปลี่ยนบ่อย ทดสอบด้วยมือ/E2E คุ้มกว่า)
+- **Vitest** ไม่ใช่ Jest: ใช้ Vite แปลง TS/ESM ได้เลยไม่ต้องตั้ง Babel/ts-jest, API เหมือน Jest (`describe`/`it`/`expect`/`vi.fn`) และจะใช้ตัวเดียวกันฝั่ง backend
+- **mock `fetch`**: `vi.stubGlobal('fetch', fetchMock)` แล้วกำหนด response ทีละครั้งด้วย `mockResolvedValueOnce` → เช็คลำดับ path ที่ถูกเรียก (`['/api/events', '/api/auth/refresh', '/api/events']`)
+  - `mockReset()` ทุก `beforeEach`: ตั้งแต่ Vitest 3 `restoreMocks` ไม่ล้างประวัติของ `vi.fn()` แล้ว → ไม่ล้างเอง test ก่อนหน้าจะรั่วมาถึง test ถัดไป
+- **ทดสอบ race condition (single-flight)**: ให้ response ของ refresh เป็น **deferred promise** (promise ที่ test สั่ง resolve เอง) → ยิง 4 request ที่ได้ 401 พร้อมกัน → รอให้ทุกตัวมารอ refresh ตัวเดียวกัน → resolve → นับว่า `/api/auth/refresh` ถูกเรียก**ครั้งเดียว**
+  - คุมลำดับเองแทนการหวังว่า `setTimeout` จะมาถูกจังหวะ → ไม่ flaky (รันซ้ำ 30 รอบผ่านทุกรอบ)
+- **test ต้องจับบั๊กได้จริง**: ลองทำโค้ดพังโดยตั้งใจ (mutation testing แบบทำมือ) — เปลี่ยน `??=` เป็น `=` → test single-flight พัง; ลบเช็ค `//` ใน `safeNextPath` → test `/..//evil.com` พัง; test ที่ไม่เคยพังอาจไม่ได้เช็คอะไรเลย
+- `it.each` ใช้กับกรณีที่ต่างกันแค่ข้อมูล (role × path, URL โจมตีแต่ละแบบ) → เพิ่มกรณีใหม่ = เพิ่ม 1 แถว

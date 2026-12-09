@@ -262,6 +262,7 @@ frontend/src/
 - TanStack Query: `QueryClient` ตัวเดียวใน browser / ใหม่ทุก server render (`app/providers.tsx`); retry เฉพาะ network/5xx; query key อยู่ใน `features/*/queries.ts` (เช่น `authKeys.me`); ผู้ใช้ปัจจุบันใช้ `useMe()` เท่านั้น
 - Enum ฝั่ง FE: object `as const` + type คนละชื่อ เช่น `UserRole.CUSTOMER` (ค่า) / `Role` (type) ใน `features/auth/types.ts` — ไม่ใช้ TS `enum`
 - `useSearchParams`/`usePathname` ต้องอยู่ใน `<Suspense>` (cacheComponents); ถ้าใช้ค่าแค่ตอน event (เช่น `?next=` ตอน submit) อ่านจาก `window.location` แทนเพื่อไม่ให้หลุดจาก static shell
+- Test: **Vitest 5** (`npm test`, `npm run test:watch`; config `vitest.config.mts` ใช้ `resolve.tsconfigPaths` แทนการเขียน alias ซ้ำ) — `*.test.ts` วางข้างไฟล์ที่ทดสอบ, environment `node` (ทดสอบ logic ไม่ render component), mock `fetch` ด้วย `vi.stubGlobal` + `mockReset()` ใน `beforeEach`; เรื่อง async ใช้ deferred promise คุมลำดับ ไม่ใช้ timer รอ
 - Dev tools: `.mcp.json` ที่ root มี `next-devtools-mcp` (pin version) → ต่อกับ `/_next/mcp` ของ `next dev` ใช้ `get_errors`, `get_logs`, `get_routes`, `compile_route`; ยังไม่ติดตั้ง Next skills (เอกสารที่มากับแพ็กเกจ + AGENTS.md พอ)
 
 ## แผนการทำงาน (ทำทีละฟีเจอร์แบบ vertical slice: BE → FE)
