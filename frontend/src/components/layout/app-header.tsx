@@ -11,11 +11,13 @@ import { cn } from '@/lib/utils'
 
 type NavItem = { href: string; label: string }
 
-// Admin gets "Products" in Step 3.
 const NAV_ITEMS: Record<Role, NavItem[]> = {
   [UserRole.CUSTOMER]: [{ href: '/my-events', label: 'My events' }],
   [UserRole.STAFF]: [{ href: '/manage/events', label: 'Event queue' }],
-  [UserRole.ADMIN]: [{ href: '/manage/events', label: 'Event queue' }],
+  [UserRole.ADMIN]: [
+    { href: '/manage/events', label: 'Event queue' },
+    { href: '/admin/products', label: 'Products' },
+  ],
 }
 
 const ROLE_LABELS: Record<Role, string> = {

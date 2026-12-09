@@ -456,3 +456,15 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - **body เป็น JSON → ไม่ใช้ `z.coerce`**: `"totalStock": "5"` ได้ 400 บอกชนิดผิด แทนที่จะเดาให้ (ต่างจาก query string ที่เป็น string เสมอ)
 - `imageUrl` รับแค่ `https://` (`z.url({ protocol: /^https$/ })`): กัน `javascript:` / `data:` และ mixed content
 - 404 ตอน PATCH ไม่มี `totalStock` มาจาก Prisma P2025 (ข้อความกลาง "Resource not found") ส่วนทางที่ล็อกจะได้ "Product not found" — ยอมรับได้ เพราะ code (`NOT_FOUND`) ตรงกัน
+
+## 33. หน้ารายการสินค้า (`/admin/products`)
+- **URL เป็นแหล่งความจริงของ filter** (`?page=2&q=drone&includeInactive=true`) แทน `useState`: กด Back ได้, refresh แล้วอยู่หน้าเดิม, ส่งลิงก์ให้คนอื่นเห็นผลเดียวกัน
+  - เปลี่ยนค่าค้นหา / toggle → `router.push` และกลับไปหน้า 1 (หน้า 2 ของผลค้นหาเดิมอาจไม่มีแล้ว); ปุ่ม Previous/Next เป็น `<Link>` (prefetch ได้, คลิกขวาเปิดแท็บใหม่ได้)
+  - ค่าใน URL แก้มือได้ → `readFilters` ต้อง parse อย่างระวัง (`page=abc` / `page=-1` → 1)
+  - ช่องค้นหาเป็น uncontrolled (`defaultValue`) + `key={q}` → เมื่อ URL เปลี่ยน (กด Back) React สร้างช่องใหม่ด้วยค่าจาก URL
+- **`useSearchParams` + cacheComponents**: ต้องอยู่ใน `<Suspense>` → page (Server Component) แสดงหัวข้อ + ปุ่ม Add เป็น static shell ทันที ส่วนตารางมี skeleton เป็น fallback (build แล้วหน้ายังเป็น ○ static)
+- **`placeholderData: keepPreviousData`**: เปลี่ยนหน้าแล้วยังแสดงหน้าเดิม (จางลง `isPlaceholderData`) จนข้อมูลใหม่มา แทนการกระพริบเป็น skeleton ทุกครั้ง
+- **query key แบบลำดับชั้น**: `['products']` → `['products','list']` → `['products','list',{page,q,…}]` — params อยู่ใน key → แต่ละหน้า/คำค้นถูก cache แยก; หลังแก้ไขสินค้า invalidate `['products']` ทีเดียวโดนทุกอัน (TanStack เทียบ key แบบ prefix)
+- `Intl.NumberFormat` / `DateTimeFormat` สร้างครั้งเดียวที่ระดับ module (สร้างใหม่ทุก render แพง) และระบุ `timeZone: 'Asia/Bangkok'` เสมอ — ไม่งั้นผู้ใช้ที่เครื่องตั้ง timezone อื่นจะเห็นวันผิด (test ตรวจกรณี 20:00 UTC = วันถัดไปในไทย)
+- `<img referrerPolicy="no-referrer">`: ไม่ส่ง URL หน้า admin ไปให้เว็บที่โฮสต์รูป
+- `<th>` (`TableHead`) ไม่ใช่ `<td>` ตัวหนา: screen reader อ่านหัวคอลัมน์ให้ทุกช่อง
