@@ -225,7 +225,9 @@ backend/src/
 - Logging: ใช้ `req.log` ใน handler (มี request id) หรือ `logger` จาก `lib/logger.ts` — ห้ามใช้ `console.log` (ยกเว้น `config/env.ts` ที่รันก่อน logger)
 - Global middleware ตามลำดับ: requestLogger (pino-http + X-Request-Id) → helmet → cors (credentials, origin = `CORS_ORIGIN`) → `apiLimiter` (300/นาที/IP ใต้ `/api` ยกเว้น `/health`; ต้องอยู่หลัง cors) → express.json (100kb) → cookieParser; production ตั้ง `trust proxy = 1`
 - Rate limit เฉพาะ endpoint: สร้างใน `middlewares/rate-limit.ts` ด้วย `createLimiter` แล้ววางใน route **ก่อน** `validate()`
-- Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format` ก่อน commit
+- Code style: TypeScript 6 (typescript-eslint ยังไม่รองรับ TS 7), ESLint type-checked + Prettier (single quote, ไม่มี `;`) — รัน `npm run lint`, `npm run typecheck`, `npm run format`, `npm test` ก่อน commit
+- Test: Vitest 5 (`npm test`) — `*.test.ts` วางข้างไฟล์; unit test เน้น domain (pure function ไม่ต้องมี DB); `tsconfig.build.json` ตัดไฟล์ test ออกจาก `dist` (typecheck/lint ยังครอบไฟล์ test)
+- Domain การจอง: `modules/events/domain/reservations.ts` — export แค่ `RESERVING_STATUSES` และ `peakReserved(items, { from, to | null }, now)` ซึ่งรับแถวจาก DB (`status`, `prepareStartAt`, `returnDueAt`, `quantity`) แล้วใช้กฎทั้งหมดเอง (กรองสถานะ, ยังไม่คืน → ∞, half-open, sweep line) → ผู้เรียกข้ามกฎไม่ได้; ข้างในใช้ epoch ms เพื่อให้แทน "ไม่มีวันจบ" ด้วย `Infinity` ได้
 - import ไฟล์ในโปรเจคต้องลงท้าย `.js` (ESM + NodeNext)
 - **Comment ในโค้ด: ภาษาอังกฤษ สั้น บอก "ทำไม" ไม่บอก "ทำอะไร"** — เก็บเฉพาะสิ่งที่ถ้าลบแล้วคนจะแก้ผิด (เหตุผลด้านความปลอดภัย, กับดัก, การตัดสินใจที่ดูแปลก); header ไฟล์ไม่เกิน 1–2 บรรทัด; JSDoc เฉพาะ export ที่มีเงื่อนไขดูจาก signature ไม่ออก (throw อะไร, หน่วย)
   - คำอธิบายเชิงแนวคิด/บทเรียน (ภาษาไทย) ไปไว้ที่ **`docs/notes.md`** แทน — เพิ่มหัวข้อใหม่ที่นั่นเมื่อมีเรื่องใหม่
@@ -277,6 +279,8 @@ frontend/src/
 - [ ] Step 3: Product/Stock CRUD (Admin)
 - [ ] Step 4: สร้าง Event + รายการอุปกรณ์ (Customer), หน้า "Event ของฉัน"
 - [ ] Step 5: Review flow (Staff) — เปลี่ยนสถานะ, เช็คของว่างตามช่วงวัน, transaction ตอน approve, StatusHistory, unit test
+  - [ ] ตัดสินใจ: ตอน approve ใช้ `peakReserved(งานอื่น, ช่วงของงานนี้) + จำนวนที่ขอ ≤ stock` (แม่นกว่าผลรวม และยังไม่จองเกิน) แทน version ผลรวม
+  - [ ] ตัดสินใจ: เวลาคืนของตอนนี้อ่านจาก StatusHistory (`to_status = RETURNED`); เพิ่มคอลัมน์ `returned_at` เมื่อต้องให้ Staff กรอกเวลาคืนจริง (≠ เวลาที่กดบันทึก) หรือทำ dashboard คืนช้า — เติมค่าย้อนหลังจาก history ได้
   - [ ] TODO (ทำพร้อมโครง cron): job ลบ refresh token ที่หมดอายุวันละครั้ง `DELETE FROM refresh_tokens WHERE expires_at < now()` — **ห้ามลบแถวที่ revoke แล้วแต่ยังไม่หมดอายุ** (เป็นหลักฐานสำหรับ reuse detection; ไม่ลบตอน logout ด้วยเหตุผลเดียวกัน)
 - [ ] Step 6: Seed data, README (พร้อมบัญชีทดลองและ ER diagram), deploy, ฟีเจอร์เสริม
   - [ ] TODO (deploy): ตั้ง env `BACKEND_URL` ของ FE **ก่อน build** (rewrites ถูกคำนวณตอน build; ถ้าไม่ตั้งจะชี้ `localhost:4000` แล้ว `/api/*` ได้ 500)

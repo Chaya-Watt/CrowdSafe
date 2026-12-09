@@ -1,0 +1,5 @@
+// Build only: same settings, minus test files (tsconfig.json keeps them for typecheck and lint).
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["src/**/*.test.ts"]
+}

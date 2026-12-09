@@ -16,7 +16,7 @@ export default defineConfig(
       parserOptions: {
         // ให้ ESLint อ่าน tsconfig เพื่อรู้ type (จำเป็นกับกฎ type-checked)
         // ไฟล์นอก src/ (ไม่อยู่ใน tsconfig) ให้ใช้ tsconfig ค่าเริ่มต้นแทน
-        projectService: { allowDefaultProject: ['prisma.config.ts'] },
+        projectService: { allowDefaultProject: ['prisma.config.ts', 'vitest.config.ts'] },
         tsconfigRootDir: import.meta.dirname,
       },
     },

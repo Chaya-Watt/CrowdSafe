@@ -417,3 +417,17 @@ cookie ใช้ร่วมกันทุกแท็บ: แท็บ A ก�
 - อีเมล `@crowdsafe.test`: TLD `.test` สงวนไว้ (RFC 2606) ไม่มีวันเป็นอีเมลจริงของใคร
 - วางไว้ที่ `src/db/seed.ts` ไม่ใช่ `prisma/seed.ts`: tsconfig ครอบแค่ `src/` → ได้ typecheck + lint และถูก build เป็น `dist/db/seed.js` (ตอน deploy รันด้วย `node` ได้ไม่ต้องมี tsx)
 - ข้อมูลตั้งใจไว้ให้ทดสอบกฎ: CCTV Kit ถูกจอง 3 + 4 = 7 แต่ช่วงไม่ทับกัน → peak 4; PPE Camera ถูกงาน OVERDUE ถือไว้ → ยังนับว่าจอง
+
+## 30. คำนวณของที่ถูกจอง (`reservations.ts`)
+- **ช่วงแบบ half-open `[start, end)`**: งานที่คืนของตอน t กับงานที่รับของตอน t ไม่ทับกัน (ส่งต่อของกันได้) → `a.start < b.end && a.end > b.start`
+- **`reservationRange`**: ช่วงที่งานถือของ = `prepareStartAt → returnDueAt`; ถ้าเลย `returnDueAt` แล้ว (ของยังไม่คืน เพราะงานที่คืนแล้วไม่อยู่ใน `RESERVING_STATUSES`) → end = `Infinity` จนกว่าจะกด RETURNED
+- **`peakReserved` (sweep line)**: แปลงการจองแต่ละอันเป็นจุดเปลี่ยน `+quantity` ตอนเริ่ม / `−quantity` (delta) ตอนจบ → เรียงตามเวลา → กวาดบวกสะสม → ค่าสูงสุดคือจำนวนที่ใช้พร้อมกันมากที่สุด
+  - เวลาเท่ากันให้ "คืน" (delta ติดลบ) มาก่อน "รับ" ไม่งั้นงานที่ส่งต่อของกันจะถูกนับซ้อน
+  - ช่วงที่จบที่ ∞ ไม่มีจุด `−` → ถูกนับค้างตลอด และไม่ต้องเอา `Infinity − Infinity` (= `NaN`) ไปเรียง
+  - O(n log n) จากการเรียง — โจทย์เดียวกับ "Meeting Rooms II"
+  - ใช้ได้ 2 ที่: ลด stock (`window = [ตอนนี้, ∞)`, stock ใหม่ ≥ peak) และ approve (`window = ช่วงของงานที่ขอ`, peak + ที่ขอ ≤ stock)
+- เวลาภายใน domain เป็น epoch ms (number) ไม่ใช่ `Date` เพราะต้องแทน "ไม่มีวันจบ" ด้วย `Infinity` และเทียบ/เรียงด้วยการลบได้ตรงๆ (`date1 === date2` เทียบ object ไม่ใช่เวลา)
+- **ออกแบบให้เรียกผิดไม่ได้**: export แค่ `peakReserved(items, window, now)` ที่รับ `Date` ในชื่อเดียวกับคอลัมน์ แล้วกรองสถานะ + ใช้กฎ ∞ + แปลงเป็นตัวเลขข้างในเอง ส่วน `overlaps` / `reservationRange` / `sweepPeak` เป็นฟังก์ชันภายใน → service จะลืมเรียก `reservationRange` หรือลืมกรอง CANCELLED ไม่ได้ (เดิมรับ `{start, end}` เป็นตัวเลข ใครส่งอะไรมาก็ได้ และ test ก็ยังผ่าน)
+  - test เรียกผ่าน public function เท่านั้น = ทดสอบเส้นทางเดียวกับที่ service ใช้จริง; helper `item(1, 10, 2)` แปลงเลขวันเป็น `Date` ให้ยังอ่านเป็น timeline ได้
+- `Math.max(r.start, window.start)` / `Math.min(r.end, window.end)` = ตัดการจองให้เหลือเฉพาะส่วนที่ทับ window (intersection) → อ่านแล้วเห็นชัดว่า "นับเฉพาะใน window"
+- ผล mutation testing แบบทำมือ: กลับลำดับคืน/รับ → test พัง, ไม่ใช้ ∞ → test พัง, ลืมกรองสถานะ → test พัง, window ไม่มีวันจบกลายเป็น 0 → test พัง, **ลบการตัดหัว → test ยังผ่าน** ซึ่งไม่ใช่ test ขาด แต่เป็น *equivalent mutant* (โค้ดเปลี่ยนแต่ผลเท่าเดิมทุกกรณี): การจองที่ผ่าน `overlaps` ยังถือของอยู่ตอนต้น window ทุกตัว → จำนวนก่อน window ไม่มีทางเกินจำนวนตอนต้น window; เก็บการตัดไว้เพื่อให้อ่านเข้าใจง่าย ไม่ใช่เพราะจำเป็นต่อความถูกต้อง
